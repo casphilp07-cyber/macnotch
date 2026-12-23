@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let str = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let comps = URLComponents(string: str) else { return }
-        dlog("url: \(str)")
+        // Host only: the Spotify callback carries the login code in its query.
+        dlog("url: \(comps.host ?? "-")")
         var q: [String: String] = [:]
         comps.queryItems?.forEach { q[$0.name] = $0.value }
         switch comps.host {
