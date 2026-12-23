@@ -22,12 +22,14 @@ final class WeatherModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var sunset: Date?
     @Published private(set) var needsCity = false
     @Published private(set) var loading = false
+    /// The last city typed in had no match.
+    @Published private(set) var cityNotFound = false
 
     private let manager = CLLocationManager()
     private var coord: CLLocationCoordinate2D?
     private var lastFetch = Date.distantPast
     private var refreshTimer: Timer?
-    private var manualCity: Bool { UserDefaults.standard.bool(forKey: "weatherManual") }
+    var manualCity: Bool { UserDefaults.standard.bool(forKey: "weatherManual") }
 
     var symbol: String { Self.symbol(code, isDay: isDay) }
     var condition: String { Self.text(code) }
@@ -58,6 +60,7 @@ final class WeatherModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     func useCurrentLocation() {
         UserDefaults.standard.set(false, forKey: "weatherManual")
+        cityNotFound = false
         requestLocation()
     }
 
@@ -76,12 +79,13 @@ final class WeatherModel: NSObject, ObservableObject, CLLocationManagerDelegate 
               let url = URL(string: "https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&name="
                             + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q)) else { return }
         loading = true
+        cityNotFound = false
         Task {
             defer { loading = false }
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let r = (json["results"] as? [[String: Any]])?.first,
-                  let lat = r["latitude"] as? Double, let lon = r["longitude"] as? Double else { return }
+                  let lat = r["latitude"] as? Double, let lon = r["longitude"] as? Double else { cityNotFound = true; return }
             UserDefaults.standard.set(true, forKey: "weatherManual")
             setLocation(.init(latitude: lat, longitude: lon), name: r["name"] as? String ?? q)
         }

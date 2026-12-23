@@ -20,6 +20,7 @@ open build/MacNotch.app      # optional nach /Applications kopieren
   - `macnotch://done?agent=Claude%20Code&project=Name`
   - `macnotch://failed?title=…&subtitle=…` / `macnotch://waiting?title=…&subtitle=…`
   - `macnotch://notify?title=…&subtitle=…&symbol=bell.fill`
+  - `macnotch://settings`
   - `macnotch://open?page=media|timer|stats|calendar|tasks|coding|memo`
 
 ## Coding-Seite
@@ -32,7 +33,7 @@ Erlauben/Ablehnen. Das geht absichtlich nicht über `macnotch://`, sonst könnte
 Kontext und Limits: `scripts/statusline.sh` (Einstellung `statusLine`), gibt selbst nichts aus.
 
 ## Claude Code
-Menüleiste → „Claude-Code-Hook kopieren“ und in `~/.claude/settings.json` einfügen
+Menüleiste → „Einstellungen …“ → Coding → „Konfiguration kopieren“ und in `~/.claude/settings.json` einfügen
 (vorhandene Hooks wie `SessionStart` zusammenführen).
 
 ## Terminal

@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -119,6 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let q = await SpotifyAPI.shared.queue()
                 dlog("debug-queue: \(q.map { "\($0.count) items: " + $0.prefix(5).map(\.title).joined(separator: " / ") } ?? "failed")")
             }
+        case "settings":
+            SettingsWindow.shared.show()
         case "open":
             state.open(page: HomePage(rawValue: q["page"] ?? "") ?? .media)
         default: break
@@ -131,6 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem)
         let appMenu = NSMenu(); appItem.submenu = appMenu
+        appMenu.addItem(withTitle: "Einstellungen …", action: #selector(openSettings), keyEquivalent: ",").target = self
+        appMenu.addItem(withTitle: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(withTitle: "MacNotch beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let editItem = NSMenuItem(); main.addItem(editItem)
         let edit = NSMenu(title: "Bearbeiten"); editItem.submenu = edit
@@ -150,12 +153,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = Self.menuBarIcon
-        rebuildMenu()
+        buildMenu()
     }
 
-    func rebuildMenu() {
+    private func buildMenu() {
         let menu = NSMenu()
         menu.addItem(item("Home öffnen", #selector(openHome)))
+        let settings = item("Einstellungen …", #selector(openSettings))
+        settings.keyEquivalent = ","
+        menu.addItem(settings)
         menu.addItem(.separator())
 
         let preview = NSMenu()
@@ -172,19 +178,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(previewItem)
         menu.addItem(.separator())
 
-        menu.addItem(toggle("Bei Hover öffnen", state.hoverToExpand, #selector(toggleHover)))
-        menu.addItem(toggle("Lautstärke-HUD", state.showVolumeHUD, #selector(toggleVolume)))
-        menu.addItem(toggle("Akku-Alerts", state.showBatteryAlerts, #selector(toggleBattery)))
-        menu.addItem(toggle("Ladestand dauerhaft zeigen", state.showChargingLive, #selector(toggleChargingLive)))
-        menu.addItem(toggle("Coding-Status in der Notch", state.showCodingLive, #selector(toggleCoding)))
-        menu.addItem(toggle("Musik auf Sperrbildschirm", state.lockScreen.enabled, #selector(toggleLock)))
-        menu.addItem(toggle("Beim Login starten", SMAppService.mainApp.status == .enabled, #selector(toggleLogin)))
-        menu.addItem(.separator())
-        menu.addItem(SpotifyAPI.shared.connected
-                     ? item("Spotify trennen", #selector(spotifyDisconnect))
-                     : item("Spotify verbinden …", #selector(spotifyConnect)))
-        menu.addItem(item("Claude-Code-Hook kopieren", #selector(copyHook)))
-        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "MacNotch beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
     }
@@ -195,12 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return i
     }
 
-    private func toggle(_ title: String, _ on: Bool, _ sel: Selector) -> NSMenuItem {
-        let i = item(title, sel)
-        i.state = on ? .on : .off
-        return i
-    }
-
+    @objc func openSettings() { SettingsWindow.shared.show() }
     @objc func openHome() { state.open(page: state.page) }
     @objc func previewVolume() { state.previewVolume() }
     @objc func previewCharging() { state.battery.preview() }
@@ -216,21 +204,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func previewEvent() { state.previewEventWarning() }
     @objc func previewLock() { state.lockScreen.preview() }
-    @objc func toggleLock() { state.lockScreen.enabled.toggle(); rebuildMenu() }
-    @objc func toggleHover() { state.hoverToExpand.toggle(); rebuildMenu() }
-    @objc func toggleVolume() { state.showVolumeHUD.toggle(); rebuildMenu() }
-    @objc func toggleBattery() { state.showBatteryAlerts.toggle(); rebuildMenu() }
-    @objc func toggleChargingLive() { state.showChargingLive.toggle(); rebuildMenu() }
-    @objc func toggleCoding() { state.showCodingLive.toggle(); rebuildMenu() }
-    @objc func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
-            else { try SMAppService.mainApp.register() }
-        } catch { NSLog("Login item: \(error)") }
-        rebuildMenu()
-    }
-    @objc func spotifyConnect() { SpotifyAPI.shared.promptConnect(); rebuildMenu() }
-    @objc func spotifyDisconnect() { SpotifyAPI.shared.disconnect(); rebuildMenu() }
 
     @objc func copyHook() {
         // "hooks" and "statusLine" for ~/.claude/settings.json; the scripts ship inside the app.
