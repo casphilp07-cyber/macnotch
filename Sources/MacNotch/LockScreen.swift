@@ -173,7 +173,13 @@ final class LockMode: ObservableObject {
 
     static let animation = Animation.spring(duration: 0.5, bounce: 0.08)
 
-    func toggleLyrics() { withAnimation(Self.animation) { lyrics.toggle() } }
+    func toggleLyrics() {
+        withAnimation(Self.animation) {
+            lyrics.toggle()
+            // Without the backdrop, lyrics in the cover's place would sit unreadable on the wallpaper: use the card.
+            if !LockLayout.blurredBackdrop { cover = false }
+        }
+    }
 
     /// Small cover → big cover, big cover → small card.
     func tapCover() {
@@ -185,20 +191,26 @@ final class LockMode: ObservableObject {
 
 /// Positions relative to the screen height (origin top left), derived from where macOS puts clock and login.
 struct LockLayout {
+    /// Blurred cover over the whole lock screen, with its own small clock. Off: the wallpaper and the macOS
+    /// clock stay visible and the big cover sits below the clock.
+    static let blurredBackdrop = false
+
     let screen: CGSize
     /// Bottom left of the screen in global coordinates, to compare with the mouse position.
     var origin = CGPoint.zero
     let cardWidth: CGFloat = 420
 
     var clockY: CGFloat { screen.height * 0.095 }
-    /// The card window: from just below the small clock to just above the user picture.
-    var top: CGFloat { clockY + 18 }
+    /// The card window: from just below the clock to just above the user picture.
+    var top: CGFloat { (Self.blurredBackdrop ? clockY + 18 : screen.height * 0.26) - coverInset }
+    /// Room above the cover for its shadow.
+    var coverInset: CGFloat { 30 }
     var bottom: CGFloat { screen.height * 0.79 }
     var size: CGSize { CGSize(width: max(cardWidth, coverSize) + 100, height: bottom - top) }
 
     var bigCardHeight: CGFloat { 140 }
     var lyricsCardHeight: CGFloat { 149 }
-    var coverSize: CGFloat { max(200, min(480, bottom - top - lyricsCardHeight - 24)) }
+    var coverSize: CGFloat { max(200, min(480, bottom - top - coverInset - lyricsCardHeight - 24)) }
     /// User picture to password field, origin top left.
     var login: CGRect {
         CGRect(x: screen.width / 2 - 110, y: screen.height * 0.825, width: 220, height: screen.height * 0.127)
@@ -233,7 +245,7 @@ struct LockBackdrop: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if mode.cover {
+            if mode.cover && LockLayout.blurredBackdrop {
                 blurredCover.transition(.opacity)
                 clock.transition(.opacity.combined(with: .scale(scale: 2, anchor: .top)))
             }
@@ -251,6 +263,7 @@ struct LockBackdrop: View {
     /// backdrop must not receive mouse events, and other windows' events aren't delivered on the lock screen.
     private func watchLogin() async {
         loginVisible = false
+        guard LockLayout.blurredBackdrop else { return }
         var lastActive = Date.distantPast
         while mode.cover, !Task.isCancelled {
             let sinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
@@ -381,7 +394,7 @@ struct LockMusicCard: View {
             if mode.cover && mode.lyrics {
                 LyricsView(lyrics: lyrics, media: media, fontSize: 22)
                     .frame(width: layout.cardWidth, height: layout.coverSize)
-                    .offset(x: cardOrigin.x)
+                    .offset(x: cardOrigin.x, y: layout.coverInset)
                     .transition(.opacity)
             }
 
@@ -394,7 +407,7 @@ struct LockMusicCard: View {
             .shadow(color: .black.opacity(0.3), radius: mode.bigCover ? 20 : 6, y: mode.bigCover ? 20 : 3)
             .accessibilityLabel(mode.bigCover ? "Cover verkleinern" : "Cover vergrößern")
             .offset(x: mode.bigCover ? (layout.size.width - layout.coverSize) / 2 : cardOrigin.x + 16,
-                    y: mode.bigCover ? 0 : cardOrigin.y + 16)
+                    y: mode.bigCover ? layout.coverInset : cardOrigin.y + 16)
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .foregroundStyle(.white)
