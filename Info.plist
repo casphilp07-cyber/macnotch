@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>MacNotch</string>
+    <key>CFBundleDisplayName</key><string>MacNotch</string>
+    <key>CFBundleIdentifier</key><string>dev.caspar.macnotch</string>
+    <key>CFBundleExecutable</key><string>MacNotch</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>MacNotch steuert Apple Music und Spotify und zeigt den aktuellen Song in der Notch. Im Terminal holt es das Fenster deiner Coding-Sitzung nach vorn.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>MacNotch zeigt und erledigt deine Aufgaben aus Erinnerungen.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>MacNotch zeigt deine heutigen Termine in der Notch.</string>
+    <key>NSLocationUsageDescription</key><string>MacNotch zeigt das Wetter für deinen Standort.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>MacNotch zeigt das Wetter für deinen Standort.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>dev.caspar.macnotch</string>
+            <key>CFBundleURLSchemes</key><array><string>macnotch</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>

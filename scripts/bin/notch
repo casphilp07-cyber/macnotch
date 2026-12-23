@@ -1,0 +1,24 @@
+#!/bin/zsh
+# Zeigt eine Meldung in der Notch.
+#   notch "Titel" ["Untertitel"]         neutrale Meldung
+#   notch --done|--failed|--waiting "Titel" ["Untertitel"]
+#   --session ID                         Klick auf die Meldung öffnet das Terminal dieser Sitzung
+host=notify session=""
+while true; do
+  case "$1" in
+    --done|--failed|--waiting) host=${1#--}; shift ;;
+    --session) session=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
+if [[ -z "$1" || "$1" == (-h|--help) ]]; then
+  print -u2 'Aufruf: notch [--done|--failed|--waiting] "Titel" ["Untertitel"]'
+  exit 64
+fi
+# Läuft MacNotch nicht, still bleiben statt die App zu starten.
+/usr/bin/pgrep -xq MacNotch || exit 0
+enc() { /usr/bin/jq -rn --arg v "$1" '$v|@uri' }
+url="macnotch://$host?title=$(enc "$1")"
+[[ -n "$2" ]] && url+="&subtitle=$(enc "$2")"
+[[ -n "$session" ]] && url+="&session=$(enc "$session")"
+exec /usr/bin/open -g "$url"
