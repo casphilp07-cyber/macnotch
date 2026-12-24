@@ -65,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dlog("url: \(comps.host ?? "-")")
         var q: [String: String] = [:]
         comps.queryItems?.forEach { q[$0.name] = $0.value }
+        // Coding switched off in the settings: no message and no sound either.
+        if ["done", "failed", "waiting"].contains(comps.host), !state.isOn(.coding) { return }
         switch comps.host {
         case "spotify-callback":
             if let url = URL(string: str) { SpotifyAPI.shared.handleCallback(url) }

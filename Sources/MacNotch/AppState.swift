@@ -4,7 +4,7 @@ import Combine
 import EventKit
 
 enum HomePage: String, CaseIterable, Identifiable {
-    case overview, media, weather, timer, calendar, tasks, coding, stats, memo
+    case overview, media, weather, timer, calendar, tasks, files, shelf, coding, stats, memo
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -16,6 +16,8 @@ enum HomePage: String, CaseIterable, Identifiable {
         case .coding: "terminal.fill"
         case .stats: "cpu"
         case .weather: "cloud.sun.fill"
+        case .files: "folder.fill"
+        case .shelf: "tray.full.fill"
         case .memo: "note.text"
         }
     }
@@ -29,8 +31,31 @@ enum HomePage: String, CaseIterable, Identifiable {
         case .coding: "Coding"
         case .stats: "System"
         case .weather: "Wetter"
+        case .files: "Dateien"
+        case .shelf: "Ablage"
         case .memo: "Memo"
         }
+    }
+    /// Shown in the settings: what switching this function on or off affects.
+    var detail: String {
+        switch self {
+        case .overview: "Musik, Fokus, Termine und Aufgaben auf einen Blick"
+        case .media: "Wiedergabe steuern, Songtext und Musik in der geschlossenen Notch"
+        case .weather: "Aktuelles Wetter und Vorhersage"
+        case .timer: "Fokus-Timer, Pausen und Tagesplan"
+        case .calendar: "Termine und Erinnerungskarten"
+        case .tasks: "Aufgaben aus Erinnerungen"
+        case .coding: "Claude Code und Terminal, samt Meldungen und Freigaben"
+        case .stats: "Prozessor, Arbeitsspeicher und Akku"
+        case .files: "Zuletzt benutzte Dateien und Ordner"
+        case .shelf: "Dateien ablegen, Zwischenablage und Screenshots"
+        case .memo: "Schnelle Notizen"
+        }
+    }
+
+    /// Saved order made complete: unknown and duplicate entries drop out, pages added by an update go to the end.
+    static func order(saved: [String]) -> [HomePage] {
+        (saved.compactMap(HomePage.init) + allCases).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 }
 
@@ -146,6 +171,41 @@ final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(showCodingLive, forKey: "showCodingLive") }
     }
 
+    /// All functions in the order chosen in the settings, including switched-off ones.
+    @Published private(set) var pageOrder = HomePage.order(saved: UserDefaults.standard.stringArray(forKey: "pageOrder") ?? []) {
+        didSet { UserDefaults.standard.set(pageOrder.map(\.rawValue), forKey: "pageOrder") }
+    }
+    @Published private(set) var hiddenPages = Set((UserDefaults.standard.stringArray(forKey: "hiddenPages") ?? []).compactMap(HomePage.init)) {
+        didSet { UserDefaults.standard.set(hiddenPages.map(\.rawValue), forKey: "hiddenPages") }
+    }
+    var visiblePages: [HomePage] { pageOrder.filter { !hiddenPages.contains($0) } }
+    func isOn(_ p: HomePage) -> Bool { !hiddenPages.contains(p) }
+
+    /// Shows exactly these functions in this order; all others are switched off.
+    func setVisible(_ pages: [HomePage]) {
+        guard !pages.isEmpty else { return }
+        let removed = visiblePages.filter { !pages.contains($0) }
+        pageOrder = pages + pageOrder.filter { !pages.contains($0) }
+        hiddenPages.subtract(pages)
+        removed.forEach { setPage($0, on: false) }
+    }
+
+    func setPage(_ p: HomePage, on: Bool) {
+        if on { hiddenPages.remove(p); return }
+        // The open notch needs something to show.
+        guard isOn(p), visiblePages.count > 1 else { return }
+        hiddenPages.insert(p)
+        // A timer nobody can see or stop must not keep running.
+        if p == .timer, timer.isActive || timer.planIndex != nil { timer.stopPlan() }
+        if page == p, let first = visiblePages.first { page = first }
+        if alert?.page == p { dismissAlert() }
+    }
+
+    func resetPages() {
+        pageOrder = HomePage.allCases
+        hiddenPages = []
+    }
+
     // Geometry
     private(set) var notchSize = CGSize(width: 190, height: 32)
     private(set) var hasHardwareNotch = false
@@ -162,6 +222,8 @@ final class AppState: ObservableObject {
     let calendar = CalendarModel()
     let tasks = TasksModel()
     let coding = CodingModel()
+    let files = FilesModel()
+    let clipboard = ClipboardModel()
 
     weak var panel: NotchPanel?
     private var bag = Set<AnyCancellable>()
@@ -173,6 +235,9 @@ final class AppState: ObservableObject {
     private var dragChangeCount = 0
 
     private init() {
+        // Everything hidden can only come from damaged settings.
+        if visiblePages.isEmpty { hiddenPages = [] }
+        page = visiblePages.first ?? .overview
         for pub in [media.objectWillChange, battery.objectWillChange, timer.objectWillChange, weather.objectWillChange,
                     calendar.objectWillChange, tasks.objectWillChange, coding.objectWillChange] {
             pub.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
@@ -234,10 +299,11 @@ final class AppState: ObservableObject {
     /// coding are all active, the coding state becomes a badge on the cover.
     /// A finished session nobody has looked at yet is always visible, on the right in front of anything else.
     var liveActivity: CompactItem? {
-        let ear = showCodingLive ? codingEar : nil
-        let unread: CompactItem.Unread? = showCodingLive
+        let showCoding = showCodingLive && isOn(.coding)
+        let ear = showCoding ? codingEar : nil
+        let unread: CompactItem.Unread? = showCoding
             ? coding.unseenFailed.map { .init(failed: $0, count: coding.unseenCount) } : nil
-        let music = media.isPlaying
+        let music = media.isPlaying && isOn(.media)
         let charging = showChargingLive && battery.isCharging
         let battery = CompactItem.Split.Content.symbol("bolt.fill", .green, "\(battery.level)%")
 
@@ -293,6 +359,8 @@ final class AppState: ObservableObject {
         coding.onPermissionsChanged = { [weak self] added in self?.permissionsChanged(added) }
         coding.start()
         weather.start()
+        clipboard.isWanted = { [weak self] in self?.isOn(.shelf) ?? false }
+        clipboard.launch()
         lockScreen.start()
         battery.onEvent = { [weak self] item in
             guard let self, self.showBatteryAlerts else { return }
@@ -392,7 +460,8 @@ final class AppState: ObservableObject {
     // MARK: Actions
 
     func open(page: HomePage) {
-        self.page = page
+        // Switched-off pages can still be asked for, e.g. by macnotch://open or the charging display.
+        if isOn(page) { self.page = page }
         // Messages that haven't been shown yet continue in the header.
         toasts += parked.filter { $0.isDetail && !$0.isCard }.map { ($0, 5) } + waiting.filter { !$0.item.isCard }
         parked.removeAll(); waiting.removeAll()
@@ -404,8 +473,8 @@ final class AppState: ObservableObject {
     /// Direction-aware page switch: content slides the way the dock moved.
     /// The direction is committed one runloop earlier so the outgoing page picks up the new transition too.
     func go(to p: HomePage) {
-        guard p != page else { return }
-        let all = HomePage.allCases
+        guard p != page, isOn(p) else { return }
+        let all = visiblePages
         pageDirection = (all.firstIndex(of: p) ?? 0) > (all.firstIndex(of: page) ?? 0) ? 1 : -1
         DispatchQueue.main.async {
             withAnimation(.spring(duration: 0.28, bounce: 0)) { self.page = p }
@@ -432,6 +501,8 @@ final class AppState: ObservableObject {
     /// Shows a message. None gets lost: while the notch is open it appears in the header, a message already
     /// showing is finished first, and whatever is interrupted (by volume, a card …) comes back.
     func showAlert(_ item: CompactItem, duration: TimeInterval) {
+        // Switched-off functions stay quiet.
+        if let p = item.page, !isOn(p) { return }
         if expanded {
             // Event cards wait in pendingEvents until the notch is closed.
             if item.isDetail, item.event == nil { toasts.append((item, duration)); showNextToast() }
@@ -533,7 +604,8 @@ final class AppState: ObservableObject {
             dismissAlert()
             if added.isEmpty, alert == nil, let next = coding.permissions.first { showPermission(next) }
         }
-        guard let new = added.first else { return }
+        // Without the card, Claude's own prompt in the terminal still asks.
+        guard let new = added.first, isOn(.coding) else { return }
         NSSound(named: "Ping")?.play()
         if alert?.permission == nil { showPermission(new) }
     }
@@ -633,7 +705,7 @@ final class AppState: ObservableObject {
     /// Shows a card whenever one of the alerts set on a calendar event comes due
     /// (e.g. "5 minutes before", "1 day before") — exactly the times chosen in Calendar.
     private func checkUpcomingEvents() {
-        guard calendar.authorized else { return }
+        guard calendar.authorized, isOn(.calendar) else { return }
         let now = Date()
         // Alarms up to 2 minutes late still show (sleep, timer drift); older ones were missed.
         for due in calendar.alarmsDue(from: now.addingTimeInterval(-120), to: now) where firedAlarms[due.key] == nil {
@@ -655,6 +727,7 @@ final class AppState: ObservableObject {
 
     /// Shows the next waiting reminder once the notch is free (no other card, panel closed).
     private func showNextEvent() {
+        guard isOn(.calendar) else { pendingEvents.removeAll(); return }
         guard !pendingEvents.isEmpty, alert?.event == nil, !expanded else { return }
         let card = pendingEvents.removeFirst()
         showAlert(CompactItem(id: "event-\(card.eventID)", left: .symbol("calendar", card.color), rightText: nil,
@@ -696,10 +769,13 @@ final class AppState: ObservableObject {
         // Sideways two-finger swipe on the open notch flips pages, one page per gesture.
         if expanded, notchRect(margin: 0).contains(NSEvent.mouseLocation),
            abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) {
+            // The row of shelved files scrolls sideways itself.
+            let below = screenFrame.maxY - notchSize.height - NSEvent.mouseLocation.y
+            if page == .shelf, !files.pinnedItems.isEmpty, (36...74).contains(below) { return }
             swipeX += e.scrollingDeltaX
             if !swipeUsed, abs(swipeX) > 50 {
                 swipeUsed = true
-                let all = HomePage.allCases
+                let all = visiblePages
                 if let i = all.firstIndex(of: page) {
                     let j = swipeX < 0 ? i + 1 : i - 1
                     if all.indices.contains(j) {
@@ -763,6 +839,13 @@ final class AppState: ObservableObject {
         if inside != hovering {
             withAnimation(.notchSpring) { hovering = inside }
             hoverStart = inside ? Date() : nil
+        }
+        // A file held over the closed notch opens the shelf to drop it on.
+        if inside, draggingFile, isOn(.shelf), dragPB.types?.contains(.fileURL) == true,
+           let start = hoverStart, Date().timeIntervalSince(start) > 0.2 {
+            hoverStart = nil
+            open(page: .shelf)
+            return
         }
         if inside, hoverToExpand, alert == nil, !mouseDown, let start = hoverStart, Date().timeIntervalSince(start) > 0.45 {
             hoverStart = nil

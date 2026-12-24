@@ -24,7 +24,7 @@ final class SettingsWindow {
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         w.title = SettingsPane.general.title
         w.setContentSize(CGSize(width: 700, height: 480))
-        w.contentMinSize = CGSize(width: 620, height: 400)
+        w.contentMinSize = CGSize(width: 620, height: 460)
         w.isReleasedWhenClosed = false
         w.center()
         w.setFrameAutosaveName("settings")
@@ -33,11 +33,12 @@ final class SettingsWindow {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, notch, music, focus, weather, coding, access
+    case general, pages, notch, music, focus, weather, coding, access
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "Allgemein"
+        case .pages: "Funktionen"
         case .notch: "Notch"
         case .music: "Musik"
         case .focus: "Fokus"
@@ -49,6 +50,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape.fill"
+        case .pages: "square.grid.2x2.fill"
         case .notch: "rectangle.topthird.inset.filled"
         case .music: "music.note"
         case .focus: "timer"
@@ -60,6 +62,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .general: .gray
+        case .pages: .indigo
         case .notch: .black
         case .music: .pink
         case .focus: .orange
@@ -91,20 +94,28 @@ struct SettingsView: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 230)
             .toolbar(removing: .sidebarToggle)
         } detail: {
-            Form {
-                switch pane {
-                case .general: GeneralSettings(state: state)
-                case .notch: NotchSettings(state: state)
-                case .music: MusicSettings(state: state, spotify: .shared)
-                case .focus: FocusSettings(timer: state.timer)
-                case .weather: WeatherSettings(weather: state.weather)
-                case .coding: CodingSettings()
-                case .access: AccessSettings(state: state)
-                }
+            Group {
+                // A free-form board rather than form rows.
+                if pane == .pages { PageEditor(state: state) } else { form }
             }
-            .formStyle(.grouped)
             .navigationTitle(pane.title)
         }
+    }
+
+    private var form: some View {
+        Form {
+            switch pane {
+            case .pages: EmptyView()
+            case .general: GeneralSettings(state: state, clipboard: state.clipboard)
+            case .notch: NotchSettings(state: state)
+            case .music: MusicSettings(state: state, spotify: .shared)
+            case .focus: FocusSettings(timer: state.timer)
+            case .weather: WeatherSettings(weather: state.weather)
+            case .coding: CodingSettings()
+            case .access: AccessSettings(state: state)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -112,6 +123,7 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @ObservedObject var state: AppState
+    @ObservedObject var clipboard: ClipboardModel
     @State private var login = SMAppService.mainApp.status
     @State private var loginError: String?
 
@@ -131,6 +143,10 @@ private struct GeneralSettings: View {
             Toggle(isOn: $state.hoverToExpand) {
                 Text("Beim Darüberfahren öffnen")
                 Text("Sonst öffnet sich die Notch per Klick oder mit zwei Fingern nach unten.")
+            }
+            Toggle(isOn: $clipboard.enabled) {
+                Text("Zwischenablage-Verlauf")
+                Text("Die letzten 20 kopierten Inhalte auf der Seite „Ablage“. Ausschalten oder Beenden löscht sie.")
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -306,7 +322,8 @@ private struct AccessSettings: View {
             row("Standort", "Wetter für deinen Ort", granted: location == .authorizedAlways || location == .authorized,
                 ask: location == .notDetermined ? { state.weather.useCurrentLocation() } : nil,
                 pane: "Privacy_LocationServices")
-            // macOS offers no way to read this one without triggering its prompt.
+            // macOS offers no way to read these without triggering their prompts.
+            row("Dateien und Ordner", "Zuletzt benutzte Dateien anzeigen", granted: nil, ask: nil, pane: "Privacy_FilesAndFolders")
             row("Automation", "Musik, Spotify und Terminal steuern", granted: nil, ask: nil, pane: "Privacy_Automation")
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

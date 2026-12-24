@@ -63,7 +63,7 @@ struct NotchRootView: View {
                 Color.black
                 if mode == .expanded && state.page == .weather {
                     WeatherBackground(weather: state.weather).transition(.opacity)
-                } else if mode == .expanded && state.media.isPlaying {
+                } else if mode == .expanded && state.media.isPlaying && state.isOn(.media) {
                     // Soft glow in the cover's colour while music plays.
                     LinearGradient(colors: [state.media.accent.opacity(0), state.media.accent.opacity(0.22)],
                                    startPoint: .center, endPoint: .bottom)
@@ -125,7 +125,7 @@ struct ModuleDock: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(HomePage.allCases) { p in
+            ForEach(state.visiblePages) { p in
                 DockButton(page: p, active: state.page == p, ns: ns) { state.go(to: p) }
             }
         }
@@ -384,16 +384,19 @@ struct ExpandedView: View {
                 case .timer: TimerPage(timer: state.timer, calendar: state.calendar, tasks: state.tasks)
                 case .stats: StatsPage(stats: state.stats, battery: state.battery)
                 case .calendar: CalendarPage(model: state.calendar)
-                case .tasks: TasksPage(model: state.tasks) { item in
+                case .tasks: TasksPage(model: state.tasks, onFocus: !state.isOn(.timer) ? nil : { item in
                     state.timer.target = FocusTarget(id: "t-" + item.id, title: item.title, subtitle: "Aufgabe", isEvent: false)
                     if !state.timer.isRunning { state.timer.start(.work) }
                     state.go(to: .timer)
-                }
+                })
                 case .coding: CodingPage(model: state.coding) { s in
                     state.coding.focus(s)
                     state.collapse()
                 }
                 case .weather: WeatherPage(weather: state.weather)
+                case .files: FilesPage(model: state.files) { state.collapse() }
+                case .shelf: ShelfPage(model: state.files, clipboard: state.clipboard,
+                                       dragActive: state.fileDragActive) { state.collapse() }
                 case .memo: MemoPage()
                 }
             }
@@ -417,7 +420,7 @@ struct ExpandedView: View {
             return ("\(n) Sitzung\(n == 1 ? "" : "en") heute", "flame.fill")
         case .overview:
             let date = Date().formatted(.dateTime.weekday(.wide).day().month(.wide))
-            if let t = state.weather.temp { return ("\(date) · \(WeatherModel.deg(t))", state.weather.symbol) }
+            if state.isOn(.weather), let t = state.weather.temp { return ("\(date) · \(WeatherModel.deg(t))", state.weather.symbol) }
             return (date, "sun.max")
         case .tasks: return state.tasks.items.isEmpty ? nil : ("\(state.tasks.items.count) offen", "circle")
         case .coding:
@@ -449,6 +452,8 @@ struct ExpandedView: View {
         case .tasks:
             Button { state.tasks.openReminders() } label: { Image(systemName: "arrow.up.forward.app") }.help("Erinnerungen öffnen")
             Button { state.tasks.load() } label: { Image(systemName: "arrow.clockwise") }.help("Aktualisieren")
+        case .files: FilesHeader(model: state.files) { state.collapse() }
+        case .shelf: ShelfTabs(model: state.files) { state.collapse() }
         case .weather:
             Button { state.weather.useCurrentLocation() } label: { Image(systemName: "location") }.help("Aktuellen Standort verwenden")
             Button { state.weather.fetch() } label: { Image(systemName: "arrow.clockwise") }.help("Aktualisieren")

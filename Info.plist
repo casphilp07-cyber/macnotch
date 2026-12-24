@@ -18,6 +18,9 @@
     <key>NSCalendarsFullAccessUsageDescription</key><string>MacNotch zeigt deine heutigen Termine in der Notch.</string>
     <key>NSLocationUsageDescription</key><string>MacNotch zeigt das Wetter für deinen Standort.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>MacNotch zeigt das Wetter für deinen Standort.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>MacNotch zeigt deine zuletzt benutzten Dateien und Ordner.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>MacNotch zeigt deine zuletzt benutzten Dateien und Ordner.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>MacNotch zeigt deine zuletzt benutzten Dateien und Ordner.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

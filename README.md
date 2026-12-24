@@ -11,17 +11,19 @@ open build/MacNotch.app      # optional nach /Applications kopieren
 ## Funktionen
 - **Notch-Zustände** Idle → Compact → Detail → Expanded mit Spring-Animationen, Hover-Effekt
 - **Klick** auf die Notch öffnet Home, Maus raus schließt; Rechtsklick → Menü
-- **Home-Seiten:** Musik (Apple Music/Spotify, Seek, Cover-Farbe), Timer, System (CPU/RAM/Akku), Heute (Kalender), Tray/AirDrop, Memo
+- **Home-Seiten:** Musik (Apple Music/Spotify, Seek, Cover-Farbe), Timer, System (CPU/RAM/Akku), Heute (Kalender), Dateien, Ablage, Memo
 - **Live-Aktivitäten:** Laufen mehrere, teilen sie sich die Notch: links Cover (bzw. Terminal-Symbol), rechts Zeit > Terminal-Status > Laden. Bei Musik + Timer + Terminal sitzt der Terminal-Status als Badge am Cover. Eine ungelesene Beendung (✓/✗) steht immer rechts, bis sie auf der Coding-Seite oder im Terminal-Tab gesehen wurde.
 - **Meldungen** haben Vorrang vor Live-Aktivitäten, warten aufeinander und erscheinen bei offener Notch oben im Kopfbereich
 - **Alerts:** Lautstärke, Ladegerät an/ab, Akku schwach, Timer fertig
-- **Dateien zur Notch ziehen** öffnet automatisch die Tray
+- **Dateien:** zuletzt geöffnete (30 Tage) und neu gespeicherte oder geänderte (7 Tage) Dateien und Ordner über Spotlight; in Git-Projekten zählt nur das Öffnen. Klick öffnet, Herausziehen geht auch, ⌘-Klick wählt mehrere aus, ⇧-Klick einen Bereich (auch in der Ablage und bei Screenshots)
+- **Ablage:** Eine Datei auf die Notch ziehen öffnet die Seite und legt sie ab (nur ein Verweis, das Original bleibt am Ort). Dazu Screenshots der letzten 30 Tage und ein Zwischenablage-Verlauf (aus, bis man ihn einschaltet; höchstens 20 Einträge, nur bis zum Beenden, ohne als vertraulich markierte Inhalte)
+- **Anpassbar:** Einstellungen → Funktionen: Reihenfolge per Drag-and-drop, einzelne Funktionen ausschalten (dann auch ohne Meldungen; bei Coding gilt das auch für `done`, `failed` und `waiting`)
 - **URL-Schema** für eigene Hooks:
   - `macnotch://done?agent=Claude%20Code&project=Name`
   - `macnotch://failed?title=…&subtitle=…` / `macnotch://waiting?title=…&subtitle=…`
   - `macnotch://notify?title=…&subtitle=…&symbol=bell.fill`
   - `macnotch://settings`
-  - `macnotch://open?page=media|timer|stats|calendar|tasks|coding|memo`
+  - `macnotch://open?page=media|timer|stats|calendar|tasks|files|shelf|coding|memo`
 
 ## Coding-Seite
 Zeigt Claude-Code-Sitzungen und längere Terminal-Befehle live; Klick holt den Terminal-Tab nach vorn (Terminal, iTerm).

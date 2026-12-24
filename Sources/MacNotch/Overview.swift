@@ -10,14 +10,26 @@ struct OverviewPage: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                widget("Musik", "music.note", page: .media) { music }
-                widget("Fokus", timer.phase.symbol, tint: timer.phase.color, page: .timer) { focus }
-                widget("Termine", "calendar", tint: .red, page: .calendar) { events }
-                widget("Aufgaben", "checklist", tint: .orange, page: .tasks) { todo }
+            // Same choice and order as the dock.
+            let pages = state.visiblePages.filter { [.media, .timer, .calendar, .tasks].contains($0) }
+            if pages.isEmpty {
+                empty("Musik, Fokus, Kalender und Aufgaben sind ausgeschaltet")
+            } else {
+                HStack(spacing: 8) {
+                    ForEach(pages) { p in
+                        switch p {
+                        case .media: widget("Musik", "music.note", page: p) { music }
+                        case .timer: widget("Fokus", timer.phase.symbol, tint: timer.phase.color, page: p) { focus }
+                        case .calendar: widget("Termine", "calendar", tint: .red, page: p) { events }
+                        default: widget("Aufgaben", "checklist", tint: .orange, page: p) { todo }
+                        }
+                    }
+                }
             }
-            DayTimeline(events: calendar.events(on: Date()).filter { !$0.allDay }, focus: focusBlocks)
-                .frame(height: 30)
+            if state.isOn(.calendar) || state.isOn(.timer) {
+                DayTimeline(events: state.isOn(.calendar) ? calendar.events(on: Date()).filter { !$0.allDay } : [], focus: focusBlocks)
+                    .frame(height: 30)
+            }
         }
         .onAppear {
             if calendar.authorized { calendar.load() }

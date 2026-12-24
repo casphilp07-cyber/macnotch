@@ -709,7 +709,8 @@ final class TasksModel: ObservableObject {
 
 struct TasksPage: View {
     @ObservedObject var model: TasksModel
-    var onFocus: (TasksModel.Item) -> Void = { _ in }
+    /// nil hides the focus button.
+    var onFocus: ((TasksModel.Item) -> Void)?
     @State private var showsOptions = false
     @FocusState private var focused: Bool
 
@@ -988,7 +989,7 @@ private struct MiniMonth: View {
 private struct TaskRow: View {
     let item: TasksModel.Item
     @ObservedObject var model: TasksModel
-    var onFocus: (TasksModel.Item) -> Void
+    var onFocus: ((TasksModel.Item) -> Void)?
     @State private var hover = false
     @State private var open = false
 
@@ -1034,7 +1035,7 @@ private struct TaskRow: View {
             .help(open ? "Zuklappen" : "Details anzeigen")
             // Actions keep their space and only fade, so hovering never reflows the row.
             HStack(spacing: 4) {
-                action("scope", "Fokussieren") { onFocus(item) }
+                if let onFocus { action("scope", "Fokussieren") { onFocus(item) } }
                 action("trash", "Löschen") { model.delete(item) }
             }
             .opacity(hover ? 1 : 0)
