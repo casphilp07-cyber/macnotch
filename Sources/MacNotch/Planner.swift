@@ -455,6 +455,73 @@ final class TasksModel: ObservableObject {
         var repeats: String? = nil
     }
 
+    enum Repeat: String, CaseIterable, Identifiable {
+        case never = "Nie", daily = "Tag", weekly = "Woche", monthly = "Monat", yearly = "Jahr"
+        var id: String { rawValue }
+        var frequency: EKRecurrenceFrequency? {
+            switch self {
+            case .never: return nil
+            case .daily: return .daily
+            case .weekly: return .weekly
+            case .monthly: return .monthly
+            case .yearly: return .yearly
+            }
+        }
+    }
+
+    struct ReminderList: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let color: Color
+    }
+
+    /// A task being written. Date and time picked by hand win over the ones recognised in the text.
+    struct Draft: Equatable {
+        var text = ""
+        var day: Date?
+        var time = ""
+        var repeats: Repeat = .never
+        var listID: String?
+        var notes = ""
+
+        /// "9", "9:30", "9.30" or "930" → hour and minute.
+        static func clock(_ s: String) -> (hour: Int, minute: Int)? {
+            guard let m = s.trimmingCharacters(in: .whitespaces).wholeMatch(of: #/(\d{1,2})(?:[:.]?(\d{2}))?/#),
+                  let h = Int(m.1), h < 24 else { return nil }
+            let min = m.2.flatMap { Int($0) } ?? 0
+            return min < 60 ? (h, min) : nil
+        }
+
+        var timeInvalid: Bool { !time.trimmingCharacters(in: .whitespaces).isEmpty && Self.clock(time) == nil }
+
+        var resolved: (title: String, due: Date?, hasTime: Bool) {
+            let (title, parsedDue, parsedTime) = TasksModel.parse(text)
+            let picked = Self.clock(time)
+            guard day != nil || picked != nil else {
+                // A repeating reminder needs a start date.
+                if parsedDue == nil, repeats != .never { return (title, cal.startOfDay(for: Date()), false) }
+                return (title, parsedDue, parsedTime)
+            }
+            var clock = picked
+            if clock == nil, parsedTime, let d = parsedDue {
+                clock = (cal.component(.hour, from: d), cal.component(.minute, from: d))
+            }
+            let base = day ?? parsedDue ?? Date()
+            guard let clock else { return (title, cal.startOfDay(for: base), false) }
+            var due = cal.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: base) ?? base
+            // Only a time given: take its next occurrence.
+            if day == nil, parsedDue == nil, due < Date() { due = cal.date(byAdding: .day, value: 1, to: due) ?? due }
+            return (title, due, true)
+        }
+
+        var canAdd: Bool { !timeInvalid && !resolved.title.isEmpty }
+    }
+
+    /// Lives here rather than in the page, so closing the notch doesn't lose it.
+    @Published var draft = Draft()
+    @Published private(set) var lists: [ReminderList] = []
+    @Published private(set) var defaultListID: String?
+
     /// Human-readable repeat rule of a reminder.
     static func repeatText(_ r: EKReminder) -> String? {
         guard let rule = r.recurrenceRules?.first else { return nil }
@@ -492,6 +559,9 @@ final class TasksModel: ObservableObject {
         Task {
             if !authorized { authorized = (try? await store.requestFullAccessToReminders()) ?? false }
             guard authorized else { return }
+            lists = store.calendars(for: .reminder).filter(\.allowsContentModifications)
+                .map { ReminderList(id: $0.calendarIdentifier, title: $0.title, color: Color(nsColor: $0.color)) }
+            defaultListID = store.defaultCalendarForNewReminders()?.calendarIdentifier
             let pred = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
             store.fetchReminders(matching: pred) { reminders in
                 let mapped = (reminders ?? []).map { r in
@@ -511,24 +581,37 @@ final class TasksModel: ObservableObject {
         }
     }
 
-    func add(_ raw: String) {
-        let (t, due, hasTime) = Self.parse(raw)
-        guard !t.isEmpty, let calendar = store.defaultCalendarForNewReminders() else { return }
+    /// Saves the draft and clears it. Returns false (and keeps the draft) if it couldn't be saved.
+    @discardableResult
+    func addDraft() -> Bool {
+        let (t, due, hasTime) = draft.resolved
+        guard draft.canAdd,
+              let calendar = draft.listID.flatMap({ store.calendar(withIdentifier: $0) }) ?? store.defaultCalendarForNewReminders()
+        else { return false }
+        let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         let r = EKReminder(eventStore: store)
         r.title = t
         r.calendar = calendar
+        r.notes = notes
         if let due {
             r.dueDateComponents = cal.dateComponents(hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day], from: due)
             if hasTime { r.addAlarm(EKAlarm(absoluteDate: due)) }
         }
+        if let f = draft.repeats.frequency { r.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: f, interval: 1, end: nil)) }
         do {
             try store.save(r, commit: true)
             withAnimation(.snappy(duration: 0.22)) {
                 items.append(Item(id: r.calendarItemIdentifier, title: t, due: due, list: calendar.title,
-                                  color: Color(nsColor: calendar.color), hasTime: hasTime))
+                                  color: Color(nsColor: calendar.color), hasTime: hasTime,
+                                  notes: notes, repeats: Self.repeatText(r)))
                 items.sort { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
             }
-        } catch { NSLog("Reminder save failed: \(error)") }
+            draft = Draft()
+            return true
+        } catch {
+            NSLog("Reminder save failed: \(error)")
+            return false
+        }
     }
 
     /// "Zahnarzt morgen um 10" → ("Zahnarzt", tomorrow 10:00, true). Understands heute/morgen/übermorgen,
@@ -627,7 +710,7 @@ final class TasksModel: ObservableObject {
 struct TasksPage: View {
     @ObservedObject var model: TasksModel
     var onFocus: (TasksModel.Item) -> Void = { _ in }
-    @State private var draft = ""
+    @State private var showsOptions = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -636,49 +719,76 @@ struct TasksPage: View {
                 PermissionPrompt(symbol: "checklist", text: "Zugriff auf Erinnerungen erforderlich") { model.load() }
             } else {
                 VStack(spacing: 8) {
-                    HStack(spacing: 5) {
-                        ForEach(TasksModel.Filter.allCases) { f in
-                            Button { withAnimation(.snappy(duration: 0.2)) { model.filter = f } } label: {
-                                HStack(spacing: 4) {
-                                    Text(f.rawValue)
-                                    Text("\(model.count(f))")
-                                        .foregroundStyle(model.filter == f ? .black.opacity(0.5) : (f == .overdue && model.count(f) > 0 ? .red : .white.opacity(0.45)))
-                                        .contentTransition(.numericText())
-                                }
-                            }
-                            .buttonStyle(ChipStyle(active: model.filter == f))
-                        }
-                        Spacer()
-                    }
+                    if !showsOptions { filters.transition(.opacity) }
                     composer
-                    list
+                    if showsOptions {
+                        TaskOptions(model: model, onAdd: add).transition(.opacity)
+                    } else {
+                        list
+                    }
                 }
             }
         }
         .onAppear { model.load() }
     }
 
+    private var filters: some View {
+        HStack(spacing: 5) {
+            ForEach(TasksModel.Filter.allCases) { f in
+                Button { withAnimation(.snappy(duration: 0.2)) { model.filter = f } } label: {
+                    HStack(spacing: 4) {
+                        Text(f.rawValue)
+                        Text("\(model.count(f))")
+                            .foregroundStyle(model.filter == f ? .black.opacity(0.5) : (f == .overdue && model.count(f) > 0 ? .red : .white.opacity(0.45)))
+                            .contentTransition(.numericText())
+                    }
+                }
+                .buttonStyle(ChipStyle(active: model.filter == f))
+            }
+            Spacer()
+        }
+    }
+
+    private func add() {
+        guard model.addDraft() else { return }
+        withAnimation(.snappy(duration: 0.2)) { showsOptions = false }
+    }
+
     private var composer: some View {
-        let parsed = TasksModel.parse(draft)
+        let task = model.draft.resolved
         return HStack(spacing: 8) {
             Image(systemName: "plus.circle.fill").foregroundStyle(.orange)
-            TextField("Neue Aufgabe … z. B. „Zahnarzt morgen um 10“", text: $draft)
+            TextField("Neue Aufgabe … z. B. „Zahnarzt morgen um 10“", text: $model.draft.text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .focused($focused)
-                .onSubmit { model.add(draft); draft = "" }
-            if let due = parsed.1 {
-                // Live preview of the recognised date, so the user trusts the parser before hitting return.
-                Label(TasksModel.relative(due, hasTime: parsed.2), systemImage: "calendar")
+                .onSubmit(add)
+            if let due = task.due {
+                // Live preview of the date, so the user trusts it before hitting return.
+                Label(TasksModel.relative(due, hasTime: task.hasTime), systemImage: "calendar")
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 7).frame(height: 20)
                     .background(.orange.opacity(0.2), in: Capsule())
                     .foregroundStyle(.orange)
+                    .fixedSize()
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { showsOptions.toggle() }
+                if showsOptions { focused = true }
+            } label: {
+                Image(systemName: showsOptions ? "chevron.up" : "calendar.badge.clock")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 26, height: 20)
+                    .background(.white.opacity(0.1), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle())
+            .foregroundStyle(.white.opacity(0.8))
+            .help(showsOptions ? "Zuklappen" : "Datum, Uhrzeit, Wiederholung, Liste, Notiz")
         }
-        .animation(.easeOut(duration: 0.15), value: parsed.1)
-        .padding(.horizontal, 9).frame(height: 30)
+        .animation(.easeOut(duration: 0.15), value: task.due)
+        .padding(.leading, 9).padding(.trailing, 5).frame(height: 30)
         .background(.white.opacity(focused ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
@@ -715,6 +825,163 @@ struct TasksPage: View {
             .mask(LinearGradient(stops: [.init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
         }
+    }
+}
+
+/// Date, time, repeat rule, list and notes for a new task. Inline instead of popovers and menus,
+/// which would leave the notch's area and make it close.
+private struct TaskOptions: View {
+    @ObservedObject var model: TasksModel
+    let onAdd: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            MiniMonth(selected: model.draft.resolved.due) { day in
+                let isPicked = model.draft.day.map { cal.isDate($0, inSameDayAs: day) } ?? false
+                model.draft.day = isPicked ? nil : day // second click clears it
+            }
+            .frame(width: 210)
+            VStack(alignment: .leading, spacing: 7) {
+                row("Uhrzeit") {
+                    TextField("--:--", text: $model.draft.time)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(model.draft.timeInvalid ? .red : .white)
+                        .frame(width: 48, height: 22)
+                        .background(.white.opacity(0.1), in: Capsule())
+                        .onSubmit(onAdd)
+                    ForEach(["9:00", "12:00", "15:00", "18:00"], id: \.self) { t in
+                        Button(t) { model.draft.time = model.draft.time == t ? "" : t }
+                            .buttonStyle(ChipStyle(active: model.draft.time == t))
+                    }
+                }
+                row("Wiederholen") {
+                    SegmentedPicker(selection: $model.draft.repeats, options: TasksModel.Repeat.allCases) { $0.rawValue }
+                }
+                row("Liste") {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 5) {
+                            ForEach(model.lists) { l in
+                                Button { model.draft.listID = l.id } label: {
+                                    HStack(spacing: 4) {
+                                        Circle().fill(l.color).frame(width: 6, height: 6)
+                                        Text(l.title)
+                                    }
+                                }
+                                .buttonStyle(ChipStyle(active: (model.draft.listID ?? model.defaultListID) == l.id))
+                            }
+                        }
+                    }
+                    .scrollIndicators(.never)
+                }
+                row("Notiz") {
+                    TextField("Optional", text: $model.draft.notes)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11))
+                        .padding(.horizontal, 9).frame(height: 22)
+                        .background(.white.opacity(0.1), in: Capsule())
+                        .onSubmit(onAdd)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Spacer()
+                    Button("Zurücksetzen") {
+                        model.draft = TasksModel.Draft(text: model.draft.text)
+                    }
+                    .buttonStyle(ChipStyle())
+                    Button("Hinzufügen", action: onAdd)
+                        .buttonStyle(ChipStyle(active: true))
+                        .disabled(!model.draft.canAdd)
+                        .opacity(model.draft.canAdd ? 1 : 0.4)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func row<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 5) {
+            Text(title).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
+                .frame(width: 68, alignment: .leading)
+            content()
+        }
+        .frame(height: 24)
+    }
+}
+
+/// Small month calendar for picking a due date. Past days can't be picked.
+private struct MiniMonth: View {
+    let selected: Date?
+    let onPick: (Date) -> Void
+    @State private var month: Date
+
+    init(selected: Date?, onPick: @escaping (Date) -> Void) {
+        self.selected = selected
+        self.onPick = onPick
+        _month = State(initialValue: selected ?? Date())
+    }
+
+    var body: some View {
+        let today = cal.startOfDay(for: Date())
+        let days = grid
+        VStack(spacing: 1) {
+            HStack(spacing: 2) {
+                Text(month.formatted(.dateTime.month(.wide).year())).font(.system(size: 11, weight: .semibold))
+                    .padding(.leading, 8)
+                Spacer()
+                step("chevron.left", -1)
+                step("chevron.right", 1)
+            }
+            .frame(height: 20)
+            HStack(spacing: 0) {
+                ForEach(0..<7, id: \.self) { i in
+                    Text(cal.veryShortStandaloneWeekdaySymbols[(cal.firstWeekday - 1 + i) % 7])
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(0..<6, id: \.self) { week in
+                HStack(spacing: 0) {
+                    ForEach(days[(week * 7)..<(week * 7 + 7)], id: \.self) { day in
+                        cell(day, today: today)
+                    }
+                }
+            }
+        }
+        .onChange(of: selected) { _, new in if let new { month = new } }
+    }
+
+    private func cell(_ day: Date, today: Date) -> some View {
+        let isSelected = selected.map { cal.isDate($0, inSameDayAs: day) } ?? false
+        let isToday = day == today
+        let enabled = day >= today
+        let inMonth = cal.isDate(day, equalTo: month, toGranularity: .month)
+        return Button { onPick(day) } label: {
+            Text("\(cal.component(.day, from: day))")
+                .font(.system(size: 10.5, weight: isToday || isSelected ? .bold : .regular).monospacedDigit())
+                .foregroundStyle(isSelected ? .black : (isToday ? .orange : .white.opacity(!enabled ? 0.2 : inMonth ? 0.9 : 0.4)))
+                .frame(width: 20, height: 20)
+                .background { if isSelected { Circle().fill(.white) } }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    private func step(_ symbol: String, _ months: Int) -> some View {
+        Button { month = cal.date(byAdding: .month, value: months, to: month) ?? month } label: {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+                .frame(width: 20, height: 20).background(.white.opacity(0.08), in: Circle())
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private var grid: [Date] {
+        let first = cal.dateInterval(of: .month, for: month)?.start ?? month
+        let offset = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
+        return (0..<42).map { cal.date(byAdding: .day, value: $0 - offset, to: first) ?? first }
     }
 }
 
