@@ -35,7 +35,29 @@ final class ClipboardModel: ObservableObject {
     /// False while the shelf page is switched off in the settings.
     var isWanted: () -> Bool = { true }
 
-    private static let limit = 20
+    static let limits = [10, 20, 50]
+    @Published var limit = UserDefaults.standard.object(forKey: "clipboardLimit") as? Int ?? 20 {
+        didSet { UserDefaults.standard.set(limit, forKey: "clipboardLimit"); trim() }
+    }
+    /// Content copied on the user's iPhone or iPad (Universal Clipboard).
+    @Published var includeRemote = UserDefaults.standard.object(forKey: "clipboardRemote") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(includeRemote, forKey: "clipboardRemote") }
+    }
+    /// Bundle IDs of apps whose copies are not recorded.
+    @Published var excludedApps = UserDefaults.standard.stringArray(forKey: "clipboardExcluded") ?? [] {
+        didSet { UserDefaults.standard.set(excludedApps, forKey: "clipboardExcluded") }
+    }
+
+    /// Whether macOS lets us read the clipboard; nil if it was never asked.
+    static var permission: Access? {
+        guard #available(macOS 15.4, *) else { return .allowed }
+        switch NSPasteboard.general.accessBehavior {
+        case .ask: return .ask
+        case .alwaysDeny: return .denied
+        case .alwaysAllow: return .allowed
+        default: return nil
+        }
+    }
     private static let queue = DispatchQueue(label: "macnotch.clipboard")
     nonisolated private static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("dev.caspar.macnotch/Clipboard")
@@ -73,19 +95,17 @@ final class ClipboardModel: ObservableObject {
         guard !reading else { return }
         let pb = NSPasteboard.general
         guard isWanted() else { lastCount = pb.changeCount; return }
-        var now = Access.allowed
-        if #available(macOS 15.4, *) {
-            // `.default` means never asked: the first read brings up the system's question.
-            // With `.ask` every copy would bring it up again, so wait for "allow" instead.
-            switch pb.accessBehavior {
-            case .ask: now = .ask
-            case .alwaysDeny: now = .denied
-            default: break
-            }
-        }
+        // Never asked: the first read brings up the system's question.
+        // With `.ask` every copy would bring it up again, so wait for "allow" instead.
+        let now = Self.permission ?? .allowed
         if access != now { access = now }
         guard now == .allowed, pb.changeCount != lastCount else { return }
         lastCount = pb.changeCount
+        if pb.types?.contains(.init("com.apple.is-remote-clipboard")) == true {
+            guard includeRemote else { return }
+        } else if let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, excludedApps.contains(app) {
+            return
+        }
         reading = true
         // The read waits while macOS asks for permission.
         Self.queue.async {
@@ -98,12 +118,16 @@ final class ClipboardModel: ObservableObject {
     }
 
     private func add(_ item: ClipItem) {
-        var list = items.filter { $0.id != item.id }
-        list.insert(item, at: 0)
-        for old in list.dropFirst(Self.limit) {
+        items = [item] + items.filter { $0.id != item.id }
+        trim()
+    }
+
+    private func trim() {
+        guard items.count > limit else { return }
+        for old in items.dropFirst(limit) {
             if case .image(let url, _) = old.content { try? FileManager.default.removeItem(at: url) }
         }
-        items = Array(list.prefix(Self.limit))
+        items = Array(items.prefix(limit))
     }
 
     /// Password managers mark what must not be recorded.
@@ -189,7 +213,7 @@ struct ClipboardView: View {
 
     var body: some View {
         if !model.enabled {
-            hint("Merkt sich die letzten 20 kopierten Texte, Bilder und Dateien, bis MacNotch beendet wird. "
+            hint("Merkt sich die letzten \(model.limit) kopierten Texte, Bilder und Dateien, bis MacNotch beendet wird. "
                  + "Als vertraulich markierte Inhalte, z. B. aus Passwort-Managern, werden ausgelassen.",
                  button: "Verlauf einschalten") { model.enabled = true }
         } else if model.access != .allowed, model.items.isEmpty {

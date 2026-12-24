@@ -392,14 +392,14 @@ final class AppState: ObservableObject {
                                        rightText: nil, title: "\(done.title) beendet", subtitle: subtitle,
                                        isDetail: true, page: .timer, actionTitle: actionTitle, actionID: actionID),
                            duration: actionID == nil ? 5 : 10)
-            NSSound(named: "Glass")?.play()
+            Sounds.play("Glass", for: .timer)
         }
         timer.onPlanFinished = { [weak self] in
             self?.showAlert(CompactItem(id: "plan-done-\(UUID().uuidString)", left: .symbol("checkmark.seal.fill", .green),
                                         rightText: nil, title: "Tagesplan geschafft",
                                         subtitle: "\(self?.timer.sessionsToday ?? 0) Sitzungen heute – stark!",
                                         isDetail: true, page: .timer), duration: 6)
-            NSSound(named: "Hero")?.play()
+            Sounds.play("Hero", for: .timer)
         }
         // Calendar and reminders load up front and reload whenever they change elsewhere.
         if calendar.authorized { calendar.load() }
@@ -606,7 +606,7 @@ final class AppState: ObservableObject {
         }
         // Without the card, Claude's own prompt in the terminal still asks.
         guard let new = added.first, isOn(.coding) else { return }
-        NSSound(named: "Ping")?.play()
+        Sounds.play("Ping", for: .coding)
         if alert?.permission == nil { showPermission(new) }
     }
 
@@ -733,7 +733,7 @@ final class AppState: ObservableObject {
         showAlert(CompactItem(id: "event-\(card.eventID)", left: .symbol("calendar", card.color), rightText: nil,
                               title: card.title, isDetail: true, page: .calendar, event: card),
                   duration: 30)
-        NSSound(named: "Tink")?.play()
+        Sounds.play("Tink", for: .calendar)
     }
 
     func snoozeEvent(_ card: EventCard, minutes: Double = 5) {

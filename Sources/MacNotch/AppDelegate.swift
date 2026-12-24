@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 isDetail: q["compact"] == nil,
                 page: .coding, session: q["session"]
             ), duration: 5)
-            NSSound(named: "Glass")?.play()
+            Sounds.play("Glass", for: .coding)
         case "failed":
             state.showAlert(.init(
                 id: "failed-\(UUID().uuidString)",
@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 isDetail: true,
                 page: .coding, session: q["session"]
             ), duration: 7)
-            NSSound(named: "Basso")?.play()
+            Sounds.play("Basso", for: .coding)
         case "waiting":
             state.showAlert(.init(
                 id: "waiting-\(UUID().uuidString)",
@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 isDetail: true,
                 page: .coding, session: q["session"]
             ), duration: 10)
-            NSSound(named: "Ping")?.play()
+            Sounds.play("Ping", for: .coding)
         case "notify":
             state.showAlert(.init(
                 id: "notify-\(UUID().uuidString)",

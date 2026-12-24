@@ -3,6 +3,7 @@ import SwiftUI
 import EventKit
 import CoreLocation
 import ServiceManagement
+import UniformTypeIdentifiers
 
 /// Owns the settings window; it is created on first use and kept afterwards.
 @MainActor
@@ -33,13 +34,15 @@ final class SettingsWindow {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, pages, notch, music, focus, weather, coding, access
+    case general, pages, notch, sounds, shelf, music, focus, weather, coding, access
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "Allgemein"
         case .pages: "Funktionen"
         case .notch: "Notch"
+        case .sounds: "Töne"
+        case .shelf: "Ablage"
         case .music: "Musik"
         case .focus: "Fokus"
         case .weather: "Wetter"
@@ -52,6 +55,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"
         case .pages: "square.grid.2x2.fill"
         case .notch: "rectangle.topthird.inset.filled"
+        case .sounds: "speaker.wave.2.fill"
+        case .shelf: "tray.full.fill"
         case .music: "music.note"
         case .focus: "timer"
         case .weather: "cloud.sun.fill"
@@ -64,6 +69,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: .gray
         case .pages: .indigo
         case .notch: .black
+        case .sounds: .red
+        case .shelf: .brown
         case .music: .pink
         case .focus: .orange
         case .weather: .cyan
@@ -106,8 +113,10 @@ struct SettingsView: View {
         Form {
             switch pane {
             case .pages: EmptyView()
-            case .general: GeneralSettings(state: state, clipboard: state.clipboard)
+            case .general: GeneralSettings(state: state)
             case .notch: NotchSettings(state: state)
+            case .sounds: SoundSettings(state: state)
+            case .shelf: ShelfSettings(state: state, clipboard: state.clipboard)
             case .music: MusicSettings(state: state, spotify: .shared)
             case .focus: FocusSettings(timer: state.timer)
             case .weather: WeatherSettings(weather: state.weather)
@@ -123,7 +132,6 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @ObservedObject var state: AppState
-    @ObservedObject var clipboard: ClipboardModel
     @State private var login = SMAppService.mainApp.status
     @State private var loginError: String?
 
@@ -143,10 +151,6 @@ private struct GeneralSettings: View {
             Toggle(isOn: $state.hoverToExpand) {
                 Text("Beim Darüberfahren öffnen")
                 Text("Sonst öffnet sich die Notch per Klick oder mit zwei Fingern nach unten.")
-            }
-            Toggle(isOn: $clipboard.enabled) {
-                Text("Zwischenablage-Verlauf")
-                Text("Die letzten 20 kopierten Inhalte auf der Seite „Ablage“. Ausschalten oder Beenden löscht sie.")
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -183,6 +187,106 @@ private struct NotchSettings: View {
                 Text("Coding-Status")
                 Text("Laufende und wartende Claude-Code-Sitzungen und Terminal-Befehle.")
             }
+        }
+    }
+}
+
+private struct SoundSettings: View {
+    @ObservedObject var state: AppState
+    @AppStorage(Sounds.allKey) private var all = true
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $all) {
+                Text("Töne bei Meldungen")
+                Text("Die Meldungen selbst erscheinen auch ohne Ton.")
+            }
+        }
+        Section("Ton für") {
+            ForEach(Sounds.pages) { p in SoundToggle(page: p).disabled(!all || !state.isOn(p)) }
+        }
+    }
+
+    private struct SoundToggle: View {
+        let page: HomePage
+        @AppStorage private var on: Bool
+
+        init(page: HomePage) {
+            self.page = page
+            _on = AppStorage(wrappedValue: true, Sounds.key(page))
+        }
+
+        var body: some View {
+            Toggle(isOn: $on) {
+                Text(page.title)
+                switch page {
+                case .timer: Text("Phase oder Tagesplan beendet")
+                case .calendar: Text("Terminerinnerungen")
+                default: Text("Fertig, fehlgeschlagen, wartet und Freigaben")
+                }
+            }
+        }
+    }
+}
+
+private struct ShelfSettings: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var clipboard: ClipboardModel
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $clipboard.enabled) {
+                Text("Zwischenablage-Verlauf")
+                Text("Kopierte Texte, Bilder und Dateien. Ausschalten oder Beenden löscht den Verlauf.")
+            }
+            Picker("Einträge", selection: $clipboard.limit) {
+                ForEach(ClipboardModel.limits, id: \.self) { Text("\($0)").tag($0) }
+            }
+            .disabled(!clipboard.enabled)
+            Toggle(isOn: $clipboard.includeRemote) {
+                Text("Inhalte von iPhone und iPad")
+                Text("Was du dort kopierst und Apple an den Mac weitergibt.")
+            }
+            .disabled(!clipboard.enabled)
+            LabeledContent("Gespeichert: \(clipboard.items.count)") {
+                Button("Verlauf leeren") { clipboard.clear() }.disabled(clipboard.items.isEmpty)
+            }
+        } header: {
+            Text("Zwischenablage")
+        } footer: {
+            if !state.isOn(.shelf) { Text("Die Ablage ist unter „Funktionen“ ausgeschaltet, deshalb wird nichts aufgezeichnet.") }
+        }
+        Section {
+            ForEach(clipboard.excludedApps, id: \.self) { id in
+                LabeledContent {
+                    Button("Entfernen") { clipboard.excludedApps.removeAll { $0 == id } }
+                } label: {
+                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                        Label {
+                            Text(FileManager.default.displayName(atPath: url.path))
+                        } icon: {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
+                        }
+                    } else { Text(id) }
+                }
+            }
+            Button("App hinzufügen …", action: addApp)
+        } header: {
+            Text("Ausgenommene Apps")
+        } footer: {
+            Text("Was du in diesen Apps kopierst, kommt nicht in den Verlauf. Als vertraulich markierte Inhalte werden immer ausgelassen.")
+        }
+    }
+
+    private func addApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Ausnehmen"
+        guard panel.runModal() == .OK else { return }
+        for id in panel.urls.compactMap({ Bundle(url: $0)?.bundleIdentifier }) where !clipboard.excludedApps.contains(id) {
+            clipboard.excludedApps.append(id)
         }
     }
 }
@@ -312,6 +416,7 @@ private struct AccessSettings: View {
     @State private var calendar = EKEventStore.authorizationStatus(for: .event)
     @State private var reminders = EKEventStore.authorizationStatus(for: .reminder)
     @State private var location = CLLocationManager().authorizationStatus
+    @State private var clipboard = ClipboardModel.permission
 
     var body: some View {
         Section {
@@ -322,6 +427,10 @@ private struct AccessSettings: View {
             row("Standort", "Wetter für deinen Ort", granted: location == .authorizedAlways || location == .authorized,
                 ask: location == .notDetermined ? { state.weather.useCurrentLocation() } : nil,
                 pane: "Privacy_LocationServices")
+            // Asking means reading the clipboard once, which only the history does.
+            row("Zwischenablage", clipboard == nil ? "Verlauf in der Ablage; Erlauben schaltet ihn ein" : "Verlauf in der Ablage",
+                granted: clipboard == .allowed, ask: clipboard == nil ? { state.clipboard.enabled = true } : nil,
+                pane: "Privacy_Pasteboard")
             // macOS offers no way to read these without triggering their prompts.
             row("Dateien und Ordner", "Zuletzt benutzte Dateien anzeigen", granted: nil, ask: nil, pane: "Privacy_FilesAndFolders")
             row("Automation", "Musik, Spotify und Terminal steuern", granted: nil, ask: nil, pane: "Privacy_Automation")
@@ -339,6 +448,7 @@ private struct AccessSettings: View {
         calendar = EKEventStore.authorizationStatus(for: .event)
         reminders = EKEventStore.authorizationStatus(for: .reminder)
         location = CLLocationManager().authorizationStatus
+        clipboard = ClipboardModel.permission
     }
 
     private func row(_ title: String, _ detail: String, granted: Bool?, ask: (() -> Void)?, pane: String) -> some View {
