@@ -26,6 +26,8 @@ struct RecentItem: Identifiable, Equatable, @unchecked Sendable {
 struct Screenshot: Identifiable, Equatable, @unchecked Sendable {
     let item: RecentItem
     let thumb: NSImage?
+    /// Length in seconds; only set for screen recordings.
+    let duration: Double?
     var id: String { item.id }
     static func == (a: Self, b: Self) -> Bool { a.item == b.item }
 }
@@ -149,24 +151,27 @@ final class FilesModel: ObservableObject {
 
     nonisolated(unsafe) private static let thumbs = NSCache<NSString, NSImage>()
 
-    /// macOS marks its own screenshots, so this works wherever they are saved.
+    /// macOS marks its own screenshots and recordings, so this works wherever they are saved.
     nonisolated private static func findScreenshots() -> [Screenshot] {
-        let text = "kMDItemIsScreenCapture == 1 && kMDItemFSCreationDate >= $time.now(-2592000)"
+        let text = "(kMDItemIsScreenCapture == 1 || kMDItemIsScreenRecording == 1) && kMDItemFSCreationDate >= $time.now(-2592000)"
         guard let q = MDQueryCreate(nil, text as CFString, nil, nil) else { return [] }
         MDQuerySetSearchScope(q, [kMDQueryScopeHome!] as CFArray, 0)
         guard MDQueryExecute(q, CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return [] }
-        var found: [(path: String, date: Date)] = []
+        var found: [(path: String, date: Date, duration: Double?)] = []
         for i in 0..<MDQueryGetResultCount(q) {
             guard let raw = MDQueryGetResultAtIndex(q, i) else { continue }
             let item = Unmanaged<MDItem>.fromOpaque(raw).takeUnretainedValue()
             guard let path = MDItemCopyAttribute(item, kMDItemPath) as? String, isUserFile(path),
                   let date = MDItemCopyAttribute(item, kMDItemFSCreationDate) as? Date else { continue }
-            found.append((path, date))
+            let type = (MDItemCopyAttribute(item, kMDItemContentType) as? String).flatMap { UTType($0) }
+            let isVideo = type?.conforms(to: .movie) ?? false
+            found.append((path, date, isVideo ? MDItemCopyAttribute(item, kMDItemDurationSeconds) as? Double ?? 0 : nil))
         }
         return found.sorted { $0.date > $1.date }.prefix(16).map { f in
-            let thumb = thumbs.object(forKey: f.path as NSString) ?? Thumbnail.make(URL(fileURLWithPath: f.path))
+            let thumb = thumbs.object(forKey: f.path as NSString) 
+                ?? (f.duration == nil ? Thumbnail.make(URL(fileURLWithPath: f.path)) : Thumbnail.video(URL(fileURLWithPath: f.path)))
             if let thumb { thumbs.setObject(thumb, forKey: f.path as NSString) }
-            return Screenshot(item: RecentItem(path: f.path, date: f.date), thumb: thumb)
+            return Screenshot(item: RecentItem(path: f.path, date: f.date), thumb: thumb, duration: f.duration)
         }
     }
 

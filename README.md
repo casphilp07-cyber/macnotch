@@ -16,7 +16,7 @@ open build/MacNotch.app      # optional nach /Applications kopieren
 - **Meldungen** haben Vorrang vor Live-Aktivitäten, warten aufeinander und erscheinen bei offener Notch oben im Kopfbereich
 - **Alerts:** Lautstärke, Ladegerät an/ab, Akku schwach, Timer fertig
 - **Dateien:** zuletzt geöffnete (30 Tage) und neu gespeicherte oder geänderte (7 Tage) Dateien und Ordner über Spotlight; in Git-Projekten zählt nur das Öffnen. Klick öffnet, Herausziehen geht auch, ⌘-Klick wählt mehrere aus, ⇧-Klick einen Bereich (auch in der Ablage und bei Screenshots)
-- **Ablage:** Eine Datei auf die Notch ziehen öffnet die Seite und legt sie ab (nur ein Verweis, das Original bleibt am Ort). Dazu Screenshots der letzten 30 Tage und ein Zwischenablage-Verlauf (aus, bis man ihn einschaltet; höchstens 20 Einträge, nur bis zum Beenden, ohne als vertraulich markierte Inhalte)
+- **Ablage:** Eine Datei auf die Notch ziehen öffnet die Seite und legt sie ab (nur ein Verweis, das Original bleibt am Ort). Dazu Screenshots und Bildschirmaufnahmen der letzten 30 Tage, egal wo im Benutzerordner sie gespeichert werden, und ein Zwischenablage-Verlauf (aus, bis man ihn einschaltet; höchstens 20 Einträge, nur bis zum Beenden, ohne als vertraulich markierte Inhalte)
 - **Anpassbar:** Einstellungen → Funktionen: Reihenfolge per Drag-and-drop, einzelne Funktionen ausschalten (dann auch ohne Meldungen; bei Coding gilt das auch für `done`, `failed` und `waiting`)
 - **URL-Schema** für eigene Hooks:
   - `macnotch://done?agent=Claude%20Code&project=Name`

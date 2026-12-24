@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ImageIO
+import AVFoundation
 import CryptoKit
 
 // MARK: - Model
@@ -167,6 +168,18 @@ enum Thumbnail {
               ] as CFDictionary) else { return nil }
         return NSImage(cgImage: img, size: .zero)
     }
+
+    /// First frame of a video. Blocks, so only in the background.
+    static func video(_ url: URL, size: Int = 320) -> NSImage? {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: size, height: size)
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var image: CGImage?
+        gen.generateCGImageAsynchronously(for: .zero) { img, _, _ in image = img; done.signal() }
+        guard done.wait(timeout: .now() + 5) == .success, let image else { return nil }
+        return NSImage(cgImage: image, size: .zero)
+    }
 }
 
 // MARK: - Views
@@ -218,7 +231,7 @@ struct ScreenshotsView: View {
 
     var body: some View {
         if model.screenshots.isEmpty {
-            Text(model.loaded ? "Keine Screenshots in den letzten 30 Tagen" : "Wird geladen …")
+            Text(model.loaded ? "Keine Screenshots oder Bildschirmaufnahmen in den letzten 30 Tagen" : "Wird geladen …")
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.4))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -333,11 +346,20 @@ private struct ShotTile: View {
                 Image(nsImage: shot.item.icon).resizable().frame(width: 34, height: 34)
             }
         } front: {
+            if let d = shot.duration {
+                Label(TimerModel.format(Int(d.rounded())), systemImage: "play.fill")
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                    .padding(.horizontal, 6).frame(height: 16)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .padding(5)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
             Color.clear.fileMouse(shot.item, in: list, model: model, radius: 10, open: open)
         } buttons: {
             if shot.thumb != nil {
                 Button {
-                    ClipboardModel.copyImage(url)
+                    // Videos go on the clipboard as a file.
+                    if shot.duration == nil { ClipboardModel.copyImage(url) } else { model.copy([url]) }
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
                 } label: { Image(systemName: "doc.on.doc").frame(width: 24, height: 20) }
