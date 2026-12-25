@@ -35,7 +35,7 @@ struct EventReminderView: View {
         HStack(spacing: 6) {
             Circle().fill(card.color).frame(width: 6, height: 6)
             Text(card.calendarName.isEmpty ? "Termin" : card.calendarName)
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(.white.opacity(Style.strong))
                 .lineLimit(1)
             Spacer(minLength: state.notchSize.width + 16)
             // Live countdown; once a minute is plenty for minute precision.
@@ -54,22 +54,22 @@ struct EventReminderView: View {
 
     private var icon: some View {
         ZStack(alignment: .bottomTrailing) {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous)
                 .fill(LinearGradient(colors: [card.color.opacity(0.55), card.color.opacity(0.25)],
                                      startPoint: .top, endPoint: .bottom))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous).strokeBorder(.white.opacity(Style.raised)))
                 .frame(width: 46, height: 46)
                 .overlay {
                     VStack(spacing: -1) {
                         Text(card.start.formatted(.dateTime.month(.abbreviated)).uppercased())
-                            .font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.8))
+                            .font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(Style.strong))
                         Text(card.start.formatted(.dateTime.day()))
-                            .font(.system(size: 19, weight: .bold).monospacedDigit())
+                            .font(.system(size: 20, weight: .bold).monospacedDigit())
                     }
                 }
             if card.meetingURL != nil {
                 Image(systemName: "video.fill")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .frame(width: 18, height: 18)
                     .background(.green, in: Circle())
                     .foregroundStyle(.black)
@@ -86,13 +86,13 @@ struct EventReminderView: View {
                 .lineLimit(1)
             Text(Self.timeLine(card))
                 .font(.system(size: 11).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(.white.opacity(Style.dim))
                 .lineLimit(1)
             if let loc = card.location, !loc.hasPrefix("http") {
                 Label(loc, systemImage: "mappin.and.ellipse")
                     .labelStyle(InlineLabel())
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.white.opacity(Style.dim))
                     .lineLimit(1)
             }
         }
@@ -125,10 +125,10 @@ struct EventReminderView: View {
         Button(action: run) {
             Label(title, systemImage: symbol)
                 .labelStyle(InlineLabel())
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 10).frame(height: 24)
-                .background(.white.opacity(0.1), in: Capsule())
-                .foregroundStyle(.white.opacity(0.85))
+                .background(.white.opacity(Style.raised), in: Capsule())
+                .foregroundStyle(.white.opacity(Style.strong))
         }
         .buttonStyle(PressStyle())
         .help(help)

@@ -12,7 +12,7 @@ struct MediaPage: View {
             if media.hasTrack {
                 HStack(spacing: 16) {
                     player.frame(width: 290)
-                    Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                    Rectangle().fill(.white.opacity(Style.fill)).frame(width: 1)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Button("Songtext") { withAnimation(.snappy(duration: 0.2)) { panel = "lyrics" } }
@@ -25,7 +25,7 @@ struct MediaPage: View {
                             Button { withAnimation(.snappy(duration: 0.2)) { panel = panel == "search" ? "lyrics" : "search" } } label: {
                                 Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold))
                                     .frame(width: 24, height: 22)
-                                    .background(.white.opacity(panel == "search" ? 0.22 : 0.1), in: Capsule())
+                                    .background(.white.opacity(panel == "search" ? Style.selected : Style.raised), in: Capsule())
                             }
                             .buttonStyle(PressStyle())
                             .help("Song suchen")
@@ -49,15 +49,15 @@ struct MediaPage: View {
                 SongSearch(media: media, spotify: spotify)
             } else {
                 VStack(spacing: 10) {
-                    Image(systemName: "music.note.list").font(.system(size: 28)).foregroundStyle(.white.opacity(0.4))
-                    Text("Gerade läuft nichts").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "music.note.list").font(.system(size: 26)).foregroundStyle(.white.opacity(Style.dim))
+                    Text("Gerade läuft nichts").font(.system(size: 12)).foregroundStyle(.white.opacity(Style.dim))
                     HStack(spacing: 6) {
                         Button("Musik öffnen") { open("com.apple.Music") }.buttonStyle(ChipStyle())
                         Button("Spotify öffnen") { open("com.spotify.client") }.buttonStyle(ChipStyle())
                         Button { withAnimation(.snappy(duration: 0.2)) { panel = "search" } } label: {
                             Label("Suchen", systemImage: "magnifyingglass")
                         }
-                        .buttonStyle(ChipStyle(active: true))
+                        .buttonStyle(ChipStyle(primary: true))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,7 +98,7 @@ struct MediaPage: View {
         return VStack(spacing: 3) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.2))
+                    Capsule().fill(.white.opacity(Style.selected))
                     Capsule().fill(.white).frame(width: g.size.width * min(value / total, 1))
                 }
                 .frame(height: scrub == nil ? 4 : 7)
@@ -116,7 +116,7 @@ struct MediaPage: View {
                 Text("-" + TimerModel.format(Int(max(0, total - value))))
             }
             .font(.system(size: 10).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.5))
+            .foregroundStyle(.white.opacity(Style.dim))
         }
     }
 
@@ -147,22 +147,22 @@ private struct QueueList: View {
             HStack {
                 Spacer()
                 if media.source == .spotify && spotify.connected {
-                    Button { media.refreshQueue() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .bold)) }
-                        .buttonStyle(PressStyle()).foregroundStyle(.white.opacity(0.5))
+                    Button { media.refreshQueue() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .bold)) }
+                        .buttonStyle(PressStyle()).foregroundStyle(.white.opacity(Style.dim))
                 }
             }
 
             if media.source == .spotify && !spotify.connected {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Spotify gibt die Warteschlange nur über seine Web-API heraus.")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
-                    Button("Spotify verbinden") { spotify.promptConnect() }.buttonStyle(ChipStyle(active: true))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
+                    Button("Spotify verbinden") { spotify.promptConnect() }.buttonStyle(ChipStyle(primary: true))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if media.queueLoading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if media.queue.isEmpty {
-                Text("Keine weiteren Titel").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                Text("Keine weiteren Titel").font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -173,19 +173,19 @@ private struct QueueList: View {
                                 Group {
                                     if let url = item.imageURL {
                                         AsyncImage(url: url) { img in img.resizable().aspectRatio(contentMode: .fill) }
-                                            placeholder: { Color.white.opacity(0.08) }
+                                            placeholder: { Color.white.opacity(Style.fill) }
                                     } else {
                                         Text("\(i + 1)").font(.system(size: 10, weight: .semibold).monospacedDigit())
-                                            .foregroundStyle(.white.opacity(0.4))
+                                            .foregroundStyle(.white.opacity(Style.dim))
                                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                            .background(.white.opacity(0.06))
+                                            .background(.white.opacity(Style.fill))
                                     }
                                 }
                                 .frame(width: 26, height: 26)
-                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: Style.radiusS, style: .continuous))
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(item.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                                    Text(item.artist).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                                    Text(item.artist).font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
                                 }
                                 Spacer(minLength: 0)
                             }
@@ -235,7 +235,7 @@ struct SongSearch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
                 TextField("Song, Künstler, Album oder Playlist", text: $query)
                     .textFieldStyle(.plain).font(.system(size: 13))
                     .focused($focused)
@@ -243,28 +243,28 @@ struct SongSearch: View {
                 if loading { ProgressView().controlSize(.mini) }
                 else if !query.isEmpty {
                     Button { query = ""; results = .init() } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.4))
+                        .buttonStyle(.plain).foregroundStyle(.white.opacity(Style.dim))
                 }
             }
             .padding(.horizontal, 10).frame(height: 30)
-            .background(.white.opacity(focused ? 0.12 : 0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(.white.opacity(focused ? Style.raised : Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
 
             if !spotify.connected {
                 Text("Verbinde Spotify, um direkt hier in der Notch zu suchen.")
-                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
                 Button("Spotify verbinden") { spotify.promptConnect() }.buttonStyle(ChipStyle())
                 Spacer(minLength: 0)
             } else {
                 if spotify.needsReconnect {
                     HStack(spacing: 6) {
                         Text("Für deine Playlists Spotify einmal neu verbinden.")
-                            .font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
+                            .font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
                         Button("Neu verbinden") { spotify.reconnect() }.buttonStyle(ChipStyle())
                     }
                 }
                 if results.isEmpty && mine.isEmpty {
                     Text(query.isEmpty ? "Tippe, um zu suchen" : (loading ? "" : "Keine Treffer"))
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
@@ -291,8 +291,8 @@ struct SongSearch: View {
     private func section(_ title: String, _ items: [SearchItem]) -> some View {
         if !items.isEmpty {
             Text(title.uppercased())
-                .font(.system(size: 9, weight: .semibold)).tracking(0.6)
-                .foregroundStyle(.white.opacity(0.4))
+                .font(.system(size: 10, weight: .semibold)).tracking(0.6)
+                .foregroundStyle(.white.opacity(Style.dim))
                 .padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 1)
             ForEach(items) { r in row(r) }
         }
@@ -312,7 +312,7 @@ struct SongSearch: View {
                     Image(systemName: queued.contains(r.uri) ? "checkmark" : "text.line.last.and.arrowtriangle.forward")
                         .font(.system(size: 11, weight: .semibold))
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 26, height: 26).background(.white.opacity(0.08), in: Circle())
+                        .frame(width: 26, height: 26).background(.white.opacity(Style.fill), in: Circle())
                 }
                 .buttonStyle(PressStyle())
                 .help("Zur Warteschlange (Premium)")
@@ -354,7 +354,7 @@ private struct HoverRow: ViewModifier {
     @State private var hover = false
     func body(content: Content) -> some View {
         content
-            .background(.white.opacity(hover ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(.white.opacity(hover ? Style.fill : 0), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
             .onHover { h in withAnimation(.easeOut(duration: 0.1)) { hover = h } }
     }
 }
@@ -369,19 +369,19 @@ struct PlaylistList: View {
             if !spotify.connected {
                 VStack(spacing: 8) {
                     Text("Verbinde Spotify, um deine Playlists hier zu sehen.")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     Button("Spotify verbinden") { spotify.promptConnect() }.buttonStyle(ChipStyle())
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if spotify.needsReconnect {
                 VStack(spacing: 8) {
                     Text("Für deine Playlists Spotify einmal neu verbinden.")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     Button("Neu verbinden") { spotify.reconnect() }.buttonStyle(ChipStyle())
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if spotify.myPlaylists.isEmpty {
-                Text("Keine Playlists").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                Text("Keine Playlists").font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -411,8 +411,8 @@ struct ResultRow<Accessory: View>: View {
             AsyncImage(url: item.imageURL) { img in img.resizable().aspectRatio(contentMode: .fill) }
                 placeholder: {
                     ZStack {
-                        Color.white.opacity(0.08)
-                        Image(systemName: placeholderSymbol).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                        Color.white.opacity(Style.fill)
+                        Image(systemName: placeholderSymbol).font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     }
                 }
                 .frame(width: 30, height: 30)
@@ -421,11 +421,11 @@ struct ResultRow<Accessory: View>: View {
                 HStack(spacing: 4) {
                     Text(item.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                     if item.explicit {
-                        Text("E").font(.system(size: 8, weight: .bold)).padding(.horizontal, 3)
-                            .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 2))
+                        Text("E").font(.system(size: 10, weight: .bold)).padding(.horizontal, 3)
+                            .background(.white.opacity(Style.selected), in: RoundedRectangle(cornerRadius: 2))
                     }
                 }
-                Text(item.subtitle).font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                Text(item.subtitle).font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
             }
             Spacer(minLength: 4)
             accessory()

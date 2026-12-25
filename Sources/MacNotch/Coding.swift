@@ -440,10 +440,10 @@ struct CodingPage: View {
     private var list: some View {
         if model.sessions.isEmpty {
             VStack(spacing: 6) {
-                Image(systemName: "terminal").font(.system(size: 24, weight: .medium)).foregroundStyle(.white.opacity(0.35))
+                Image(systemName: "terminal").font(.system(size: 26, weight: .medium)).foregroundStyle(.white.opacity(Style.dim))
                 Text("Gerade läuft nichts").font(.system(size: 13, weight: .semibold))
                 Text("Claude-Sitzungen und längere Terminal-Befehle erscheinen hier.")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -464,7 +464,7 @@ struct CodingPage: View {
                             }
                             if !(s.agents ?? []).isEmpty { Color.clear.frame(height: 6) }
                         }
-                        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
                         .transition(.opacity)
                     }
                 }
@@ -489,15 +489,15 @@ private struct AgentRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.3))
+            Image(systemName: "arrow.turn.down.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(Style.dim))
             Circle().fill(agent.status.color).frame(width: 6, height: 6)
             Text(agent.title ?? agent.agentType ?? "Subagent").font(.system(size: 11, weight: .medium)).layoutPriority(1)
             if agent.title != nil, let t = agent.agentType {
-                Text(t).font(.system(size: 10)).foregroundStyle(.white.opacity(0.4))
+                Text(t).font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
             }
             Spacer(minLength: 6)
             Text(state).font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(agent.status == .waiting ? .orange : .white.opacity(0.45))
+                .foregroundStyle(agent.status == .waiting ? .orange : .white.opacity(Style.dim))
         }
         .lineLimit(1)
         .opacity(agent.isActive ? 1 : 0.55)
@@ -529,11 +529,11 @@ private struct LimitsBar: View {
     private func meter(_ title: String, _ w: UsageLimits.Window, _ format: Date.FormatStyle) -> some View {
         VStack(spacing: 4) {
             HStack(spacing: 5) {
-                Text(title).foregroundStyle(.white.opacity(0.5))
+                Text(title).foregroundStyle(.white.opacity(Style.dim))
                 Text("\(Int(w.used.rounded())) %").foregroundStyle(usageColor(w.used)).monospacedDigit()
                 Spacer(minLength: 4)
                 Text(w.expired ? "zurückgesetzt" : "neu \(Date(timeIntervalSince1970: w.resets_at).formatted(format))")
-                    .foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+                    .foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
             }
             .font(.system(size: 10, weight: .semibold))
             ProgressBar(value: min(1, w.used / 100), tint: usageColor(w.used))
@@ -559,14 +559,14 @@ struct PermissionBox: View {
             ScrollView(.vertical) {
                 Text(request.detail)
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(Style.strong))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }
             .frame(height: 58)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
             HStack(spacing: 8) {
-                button("Ablehnen", "xmark", .white.opacity(0.14), .white) { answer(false) }
+                button("Ablehnen", "xmark", .white.opacity(Style.raised), .white) { answer(false) }
                 button("Erlauben", "checkmark", .green, .black) { answer(true) }
             }
             .disabled(!armed)
@@ -601,14 +601,14 @@ struct PermissionCard: View {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
                 Text(request.project).layoutPriority(1)
                 if let a = request.agentType {
-                    Label(a, systemImage: "arrow.turn.down.right").foregroundStyle(.white.opacity(0.8)).layoutPriority(1)
+                    Label(a, systemImage: "arrow.turn.down.right").foregroundStyle(.white.opacity(Style.strong)).layoutPriority(1)
                 }
-                Text(request.title ?? request.toolName).foregroundStyle(.white.opacity(0.6))
+                Text(request.title ?? request.toolName).foregroundStyle(.white.opacity(Style.dim))
                 Spacer(minLength: 8)
                 Button {
                     if let s = state.coding.sessions.first(where: { $0.id == request.session }) { state.coding.focus(s) }
                     state.dismissAlert()
-                } label: { Image(systemName: "arrow.up.forward.app").foregroundStyle(.white.opacity(0.6)) }
+                } label: { Image(systemName: "arrow.up.forward.app").foregroundStyle(.white.opacity(Style.dim)) }
                     .buttonStyle(PressStyle()).help("Im Terminal ansehen")
             }
             .font(.system(size: 12, weight: .semibold))
@@ -635,7 +635,7 @@ private struct CodingRow: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(session.isClaude ? .orange : .cyan)
                     .frame(width: 28, height: 28)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(session.project).font(.system(size: 12, weight: .semibold)).lineLimit(1)
@@ -643,36 +643,36 @@ private struct CodingRow: View {
                             let c: Color = session.status == .failed ? .red : .green
                             Label("Neu", systemImage: session.status == .failed ? "xmark" : "checkmark")
                                 .labelStyle(.titleAndIcon)
-                                .font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
+                                .font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(c, in: Capsule())
                                 .lineLimit(1).fixedSize()
                         }
                         pill(statusText, session.status.color)
-                        if let m = session.model { pill(m, .white.opacity(0.6)) }
+                        if let m = session.model { pill(m, .white.opacity(Style.dim)) }
                         if let c = session.context {
-                            pill("Kontext \(Int(c.rounded())) %", c >= 75 ? usageColor(c) : .white.opacity(0.6))
+                            pill("Kontext \(Int(c.rounded())) %", c >= 75 ? usageColor(c) : .white.opacity(Style.dim))
                         }
                     }
                     if let t = session.title ?? session.prompt {
-                        Text(t).font(.system(size: 11)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                        Text(t).font(.system(size: 11)).foregroundStyle(.white.opacity(Style.strong)).lineLimit(1)
                     }
                     if let d = detail {
-                        Text(d).font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                        Text(d).font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 6) {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(time(ctx.date)).font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(.white.opacity(Style.dim))
                     }
                     Image(systemName: "arrow.up.forward.app").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(hover ? 0.9 : 0.3))
+                        .foregroundStyle(.white.opacity(hover ? Style.strong : Style.dim))
                 }
             }
             .padding(10)
-            .background(.white.opacity(hover ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(.white.opacity(hover ? Style.fill : 0), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -681,7 +681,7 @@ private struct CodingRow: View {
     }
 
     private func pill(_ text: String, _ color: Color) -> some View {
-        Text(text).font(.system(size: 9, weight: .semibold)).foregroundStyle(color)
+        Text(text).font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(color.opacity(0.16), in: Capsule())
             .lineLimit(1).fixedSize()

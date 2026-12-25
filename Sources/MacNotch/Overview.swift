@@ -56,7 +56,7 @@ struct OverviewPage: View {
             if media.hasTrack {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        ArtworkView(image: media.artwork, size: 40, radius: 7)
+                        ArtworkView(image: media.artwork, size: 40, radius: Style.radiusM)
                         TrackText(title: media.title, artist: media.artist, titleSize: 11, artistSize: 10)
                     }
                     Spacer(minLength: 0)
@@ -84,18 +84,16 @@ struct OverviewPage: View {
             if let target = timer.target {
                 Label(target.title, systemImage: target.isEvent ? "calendar" : "scope")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(Style.strong))
                     .lineLimit(1)
                     .help(target.title)
             }
             Text(timer.isActive ? timer.remainingText : TimerModel.format(timer.minutes(for: timer.phase) * 60))
                 .font(.system(size: 26, weight: .semibold).monospacedDigit())
-                .contentTransition(.numericText(countsDown: true))
-                .animation(.snappy, value: timer.remaining)
             HStack(spacing: 3) {
                 ForEach(0..<4, id: \.self) { i in
                     Capsule().fill(i < timer.sessionsToday % 4 || (timer.sessionsToday > 0 && timer.sessionsToday % 4 == 0)
-                                   ? timer.phase.color : .white.opacity(0.15))
+                                   ? timer.phase.color : .white.opacity(Style.raised))
                         .frame(height: 3)
                 }
             }
@@ -119,7 +117,7 @@ struct OverviewPage: View {
         let upcoming = calendar.events(on: Date()).filter { $0.end > Date() }
         return Group {
             if !calendar.authorized {
-                Button("Zugriff erlauben") { calendar.load() }.buttonStyle(ChipStyle(active: true))
+                Button("Zugriff erlauben") { calendar.load() }.buttonStyle(ChipStyle(primary: true))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if upcoming.isEmpty {
                 empty("Heute frei")
@@ -131,7 +129,7 @@ struct OverviewPage: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(e.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                                 Text(e.allDay ? "ganztägig" : countdown(e))
-                                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.55))
+                                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(Style.dim))
                             }
                         }
                     }
@@ -144,7 +142,7 @@ struct OverviewPage: View {
     private var todo: some View {
         Group {
             if !tasks.authorized {
-                Button("Zugriff erlauben") { tasks.load() }.buttonStyle(ChipStyle(active: true))
+                Button("Zugriff erlauben") { tasks.load() }.buttonStyle(ChipStyle(primary: true))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if tasks.items.isEmpty {
                 empty("Alles erledigt")
@@ -159,7 +157,7 @@ struct OverviewPage: View {
                             }
                             .buttonStyle(PressStyle())
                             Text(item.title).font(.system(size: 11)).lineLimit(1)
-                                .foregroundStyle(item.done ? .white.opacity(0.4) : .white)
+                                .foregroundStyle(item.done ? .white.opacity(Style.dim) : .white)
                         }
                     }
                     Spacer(minLength: 0)
@@ -178,10 +176,10 @@ struct OverviewPage: View {
                     Image(systemName: symbol).foregroundStyle(tint)
                     Text(title)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.3))
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(Style.dim))
                 }
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(.white.opacity(Style.strong))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -190,7 +188,7 @@ struct OverviewPage: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
     }
 
     private func small(_ s: String, size: CGFloat = 11, action: @escaping () -> Void) -> some View {
@@ -203,7 +201,7 @@ struct OverviewPage: View {
     }
 
     private func empty(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+        Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -223,7 +221,7 @@ struct ProgressBar: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.18))
+                Capsule().fill(.white.opacity(Style.raised))
                 Capsule().fill(tint).frame(width: g.size.width * min(max(value, 0), 1))
             }
         }
@@ -249,17 +247,17 @@ struct DayTimeline: View {
                 let x: (Date) -> CGFloat = { CGFloat(min(max($0.timeIntervalSince(start) / span, 0), 1)) * w }
                 VStack(spacing: 3) {
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(0.06))
+                        RoundedRectangle(cornerRadius: Style.radiusS, style: .continuous).fill(.white.opacity(Style.fill))
                         // Elapsed part of the day.
-                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(0.06))
+                        RoundedRectangle(cornerRadius: Style.radiusS, style: .continuous).fill(.white.opacity(Style.fill))
                             .frame(width: x(now))
                         ForEach(events) { e in
                             let x0 = x(e.start), x1 = x(e.end)
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            RoundedRectangle(cornerRadius: Style.radiusS, style: .continuous)
                                 .fill(e.color.opacity(e.end < now ? 0.35 : 0.85))
                                 .overlay(alignment: .leading) {
                                     if x1 - x0 > 46 {
-                                        Text(e.title).font(.system(size: 9, weight: .semibold)).lineLimit(1)
+                                        Text(e.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
                                             .foregroundStyle(.white).padding(.horizontal, 5)
                                     }
                                 }
@@ -279,8 +277,8 @@ struct DayTimeline: View {
                     .frame(height: 20)
                     ZStack(alignment: .leading) {
                         ForEach(Array(stride(from: firstHour, through: lastHour, by: 2)), id: \.self) { h in
-                            Text("\(h)").font(.system(size: 8, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.35))
+                            Text("\(h)").font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.white.opacity(Style.dim))
                                 .fixedSize()
                                 .offset(x: CGFloat(h - firstHour) / CGFloat(lastHour - firstHour) * w - 4)
                         }

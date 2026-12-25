@@ -34,7 +34,7 @@ final class SettingsWindow {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, pages, notch, sounds, shelf, music, focus, weather, coding, access
+    case general, pages, notch, sounds, shelf, reopen, music, focus, weather, coding, access
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -43,6 +43,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .notch: "Notch"
         case .sounds: "Töne"
         case .shelf: "Ablage"
+        case .reopen: "Zurückholen"
         case .music: "Musik"
         case .focus: "Fokus"
         case .weather: "Wetter"
@@ -57,6 +58,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .notch: "rectangle.topthird.inset.filled"
         case .sounds: "speaker.wave.2.fill"
         case .shelf: "tray.full.fill"
+        case .reopen: "arrow.uturn.backward"
         case .music: "music.note"
         case .focus: "timer"
         case .weather: "cloud.sun.fill"
@@ -71,6 +73,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .notch: .black
         case .sounds: .red
         case .shelf: .brown
+        case .reopen: .purple
         case .music: .pink
         case .focus: .orange
         case .weather: .cyan
@@ -117,6 +120,7 @@ struct SettingsView: View {
             case .notch: NotchSettings(state: state)
             case .sounds: SoundSettings(state: state)
             case .shelf: ShelfSettings(state: state, clipboard: state.clipboard)
+            case .reopen: ReopenSettings(state: state, model: state.reopen)
             case .music: MusicSettings(state: state, spotify: .shared)
             case .focus: FocusSettings(timer: state.timer)
             case .weather: WeatherSettings(weather: state.weather)
@@ -172,8 +176,30 @@ private struct GeneralSettings: View {
 
 private struct NotchSettings: View {
     @ObservedObject var state: AppState
+    @State private var trusted = AccessibilityAccess.everywhere
 
     var body: some View {
+        Section {
+            LabeledContent {
+                Text(state.geometry.summary)
+            } label: {
+                Text("Erkanntes Display")
+                Text(state.geometry.hasNotch
+                     ? "Links und rechts der Notch ist je ein Platz."
+                     : "Alles, was gerade läuft, steht nebeneinander.")
+            }
+            LabeledContent {
+                if trusted { Label("Überall", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                else { Button("Bedienungshilfen …") { NSWorkspace.shared.open(ReopenModel.settingsURL) } }
+            } label: {
+                Text("Menüs ausweichen")
+                Text(trusted ? "Die Notch macht Platz, wenn sie Menüs verdecken würde."
+                     : "Die Notch macht Platz, sobald du mit der Maus in die Menüleiste fährst. In Apps, die du für MacNotch unter „Bedienungshilfen“ erlaubst, schon vorher.")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            trusted = AccessibilityAccess.everywhere
+        }
         Section("Kurz einblenden") {
             Toggle("Lautstärke", isOn: $state.showVolumeHUD)
             Toggle(isOn: $state.showBatteryAlerts) {
@@ -287,6 +313,43 @@ private struct ShelfSettings: View {
         guard panel.runModal() == .OK else { return }
         for id in panel.urls.compactMap({ Bundle(url: $0)?.bundleIdentifier }) where !clipboard.excludedApps.contains(id) {
             clipboard.excludedApps.append(id)
+        }
+    }
+}
+
+private struct ReopenSettings: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var model: ReopenModel
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $model.enabled) {
+                Text("Geschlossenes merken")
+                Text("Fenster und beendete Apps, höchstens \(ReopenModel.limit). Ausschalten oder Beenden löscht die Liste.")
+            }
+            LabeledContent {
+                ShortcutField(model: model)
+            } label: {
+                Text("Kurzbefehl")
+                Text(model.shortcutTaken ? "Diese Tasten sind schon vergeben." : "Holt das zuletzt Geschlossene zurück, im Browser den letzten Tab.")
+            }
+            .disabled(!model.enabled)
+            LabeledContent("Gemerkt: \(model.items.count)") {
+                Button("Liste leeren") { model.clear() }.disabled(model.items.isEmpty)
+            }
+        } footer: {
+            Text("Gilt in allen Apps und geht dort vor, wenn eine App dieselben Tasten benutzt."
+                 + (state.isOn(.shelf) ? " Die Liste steht in der Ablage unter „Geschlossen“." : ""))
+        }
+        if !model.trusted {
+            Section {
+                LabeledContent {
+                    Button("Erlauben …") { model.askForTrust() }
+                } label: {
+                    Text("Bedienungshilfen")
+                    Text("Nötig für Fenster und Browser-Tabs. Beendete Apps gehen auch ohne.")
+                }
+            }
         }
     }
 }
@@ -417,6 +480,7 @@ private struct AccessSettings: View {
     @State private var reminders = EKEventStore.authorizationStatus(for: .reminder)
     @State private var location = CLLocationManager().authorizationStatus
     @State private var clipboard = ClipboardModel.permission
+    @State private var accessibility = AXIsProcessTrusted()
 
     var body: some View {
         Section {
@@ -431,6 +495,8 @@ private struct AccessSettings: View {
             row("Zwischenablage", clipboard == nil ? "Verlauf in der Ablage; Erlauben schaltet ihn ein" : "Verlauf in der Ablage",
                 granted: clipboard == .allowed, ask: clipboard == nil ? { state.clipboard.enabled = true } : nil,
                 pane: "Privacy_Pasteboard")
+            row("Bedienungshilfen", "Geschlossenes zurückholen und Menüs ausweichen", granted: accessibility,
+                ask: { state.reopen.askForTrust() }, pane: "Privacy_Accessibility")
             // macOS offers no way to read these without triggering their prompts.
             row("Dateien und Ordner", "Zuletzt benutzte Dateien anzeigen", granted: nil, ask: nil, pane: "Privacy_FilesAndFolders")
             row("Automation", "Musik, Spotify und Terminal steuern", granted: nil, ask: nil, pane: "Privacy_Automation")
@@ -449,6 +515,7 @@ private struct AccessSettings: View {
         reminders = EKEventStore.authorizationStatus(for: .reminder)
         location = CLLocationManager().authorizationStatus
         clipboard = ClipboardModel.permission
+        accessibility = AXIsProcessTrusted()
     }
 
     private func row(_ title: String, _ detail: String, granted: Bool?, ask: (() -> Void)?, pane: String) -> some View {

@@ -213,11 +213,11 @@ struct ClipboardView: View {
 
     var body: some View {
         if !model.enabled {
-            hint("Merkt sich die letzten \(model.limit) kopierten Texte, Bilder und Dateien, bis MacNotch beendet wird. "
+            ShelfHint(text: "Merkt sich die letzten \(model.limit) kopierten Texte, Bilder und Dateien, bis MacNotch beendet wird. "
                  + "Als vertraulich markierte Inhalte, z. B. aus Passwort-Managern, werden ausgelassen.",
                  button: "Verlauf einschalten") { model.enabled = true }
         } else if model.access != .allowed, model.items.isEmpty {
-            hint("macOS erlaubt MacNotch den Zugriff noch nicht. Bitte in den Systemeinstellungen unter "
+            ShelfHint(text: "macOS erlaubt MacNotch den Zugriff noch nicht. Bitte in den Systemeinstellungen unter "
                  + "„Datenschutz & Sicherheit“ beim Einsetzen aus anderen Apps für MacNotch „Erlauben“ wählen.",
                  button: "Systemeinstellungen öffnen") {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard") {
@@ -226,21 +226,28 @@ struct ClipboardView: View {
                 }
             }
         } else if model.items.isEmpty {
-            hint("Noch nichts kopiert")
+            ShelfHint(text: "Noch nichts kopiert")
         } else {
             TileGrid { ForEach(model.items) { ClipTile(item: $0, model: model) } }
         }
     }
+}
 
-    private func hint(_ text: String, button: String? = nil, action: @escaping () -> Void = {}) -> some View {
+/// Centered explanation with an optional button.
+struct ShelfHint: View {
+    let text: String
+    var button: String? = nil
+    var action: () -> Void = {}
+
+    var body: some View {
         VStack(spacing: 10) {
-            Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+            Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(Style.dim))
                 .multilineTextAlignment(.center).frame(maxWidth: 440)
             if let button {
                 Button(action: action) {
                     Text(button).font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 14).frame(height: 28)
-                        .background(.white.opacity(0.16), in: Capsule())
+                        .background(.white.opacity(Style.raised), in: Capsule())
                 }
                 .buttonStyle(PressStyle())
             }
@@ -256,7 +263,7 @@ struct ScreenshotsView: View {
     var body: some View {
         if model.screenshots.isEmpty {
             Text(model.loaded ? "Keine Screenshots oder Bildschirmaufnahmen in den letzten 30 Tagen" : "Wird geladen …")
-                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.4))
+                .font(.system(size: 12)).foregroundStyle(.white.opacity(Style.dim))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             TileGrid { ForEach(model.screenshots) { ShotTile(shot: $0, list: model.screenshots.map(\.item), model: model, open: open) } }
@@ -285,12 +292,12 @@ private struct Tile<C: View, F: View, B: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-            Text(caption).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+            Text(caption).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7).frame(height: 17)
         }
         .frame(height: 78)
-        .background(.white.opacity(hover ? 0.15 : 0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(.white.opacity(hover ? Style.raised : Style.fill))
+        .clipShape(RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
         .overlay { front }
         .overlay(alignment: .topTrailing) {
             if hover {
@@ -372,7 +379,7 @@ private struct ShotTile: View {
         } front: {
             if let d = shot.duration {
                 Label(TimerModel.format(Int(d.rounded())), systemImage: "play.fill")
-                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
                     .padding(.horizontal, 6).frame(height: 16)
                     .background(.black.opacity(0.7), in: Capsule())
                     .padding(5)
@@ -398,7 +405,7 @@ private struct ShotTile: View {
     }
 }
 
-/// Switches between clipboard and screenshots, in the header.
+/// Switches between clipboard, screenshots and closed windows, in the header.
 struct ShelfTabs: View {
     @ObservedObject var model: FilesModel
     let onOpen: () -> Void
@@ -408,18 +415,6 @@ struct ShelfTabs: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 2) {
-            ForEach(FilesModel.Tab.allCases, id: \.self) { t in
-                Button { model.tab = t } label: {
-                    Text(t.rawValue).font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 9).frame(height: 20)
-                        .foregroundStyle(.white.opacity(model.tab == t ? 1 : 0.5))
-                        .background(.white.opacity(model.tab == t ? 0.18 : 0), in: Capsule())
-                        .contentShape(Capsule())
-                }
-            }
-        }
-        .padding(2)
-        .background(.white.opacity(0.07), in: Capsule())
+        SegmentedPicker(selection: $model.tab, options: FilesModel.Tab.allCases) { $0.rawValue }
     }
 }

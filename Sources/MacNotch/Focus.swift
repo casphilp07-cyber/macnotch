@@ -384,7 +384,7 @@ enum DoNotDisturb {
 
 // MARK: - Page
 
-/// Three columns like a real focus tool: ring + target · phases · what to focus on.
+/// The timer on the left, what it is for on the right. Everything else lives in the settings.
 struct TimerPage: View {
     @ObservedObject var timer: TimerModel
     @ObservedObject var calendar: CalendarModel
@@ -396,15 +396,17 @@ struct TimerPage: View {
                 PlanEditor(timer: timer, calendar: calendar)
                     .transition(.blurFade)
             } else {
-                HStack(spacing: 14) {
-                    ringColumn.frame(width: 168)
+                HStack(spacing: 18) {
+                    timerColumn.frame(width: 250)
                     divider
-                    Group {
-                        if timer.planIndex != nil { PlanProgress(timer: timer) } else { phaseColumn }
+                    if timer.planIndex != nil {
+                        PlanProgress(timer: timer).frame(width: 160)
+                        divider
                     }
-                    .frame(width: 194)
-                    divider
-                    FocusTargetList(timer: timer, calendar: calendar, tasks: tasks)
+                    VStack(spacing: 8) {
+                        FocusTargetList(timer: timer, calendar: calendar, tasks: tasks)
+                        WeekLine(week: timer.week, color: FocusPhase.work.color)
+                    }
                 }
                 .transition(.blurFade)
             }
@@ -417,153 +419,101 @@ struct TimerPage: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(.white.opacity(0.08)).frame(width: 1).padding(.vertical, 6)
+        Rectangle().fill(.white.opacity(Style.fill)).frame(width: 1).padding(.vertical, 6)
     }
-
-    // MARK: Ring column
 
     private var status: (String, Color) {
-        if timer.isRunning { return (timer.phase == .work ? "Fokus läuft" : "Pause läuft", .green) }
-        if timer.isActive { return ("Pausiert", .yellow) }
-        return ("Bereit", .white.opacity(0.5))
+        if timer.isRunning { return ("läuft", .green) }
+        if timer.isActive { return ("pausiert", .yellow) }
+        return ("bereit", .white.opacity(Style.dim))
     }
 
-    private var ringColumn: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: timer.phase.symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(timer.phase.color)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 18)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(timer.currentBlock?.title ?? timer.phase.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(timer.planIndex.map { "Block \($0 + 1)/\(timer.plan.count) · " + status.0 } ?? status.0).font(.system(size: 10, weight: .medium)).foregroundStyle(status.1)
-                        .contentTransition(.opacity)
-                }
-            }
-
-            Spacer(minLength: 4)
+    private var timerColumn: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) { ForEach(FocusPhase.allCases) { PhaseTile(phase: $0, timer: timer) } }
+                .opacity(timer.planIndex == nil ? 1 : Style.faint)
+                .disabled(timer.planIndex != nil)
+            Spacer(minLength: 6)
             HStack(spacing: 0) {
-                round("arrow.counterclockwise") { timer.reset() }.opacity(timer.isActive ? 1 : 0.3)
+                round("arrow.counterclockwise", "Zurücksetzen") { timer.reset() }
                 Spacer(minLength: 0)
                 Button { timer.toggle() } label: {
                     FocusRing(fraction: timer.isActive ? timer.progress : 1, color: timer.phase.color,
                               dimmed: !timer.isActive) {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 4) {
                             Text(timer.isActive ? timer.remainingText : TimerModel.format(timer.minutes(for: timer.phase) * 60))
-                                .font(.system(size: 21, weight: .semibold).monospacedDigit())
-                                .contentTransition(.numericText(countsDown: true))
-                                .animation(.snappy(duration: 0.25), value: timer.remaining)
+                                .font(.system(size: 26, weight: .semibold).monospacedDigit())
+                                .minimumScaleFactor(0.7).lineLimit(1)
+                                .frame(maxWidth: 92)
                             Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white.opacity(Style.strong))
                                 .contentTransition(.symbolEffect(.replace))
                         }
                     }
-                    .frame(width: 104, height: 104)
+                    .frame(width: 128, height: 128)
                     .contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
+                .help(timer.isActive ? "" : "Scrollen ändert die Dauer")
                 .onScrollWheel { d in
                     guard !timer.isActive else { return }
                     timer.setMinutes(timer.minutes(for: timer.phase) + (d > 0 ? 1 : -1), for: timer.phase)
                 }
                 Spacer(minLength: 0)
-                round("forward.end.fill") { timer.skip() }.opacity(timer.isActive ? 1 : 0.3)
+                round("forward.end.fill", "Überspringen") { timer.skip() }
             }
-            Spacer(minLength: 4)
-
-            targetSummary
+            Spacer(minLength: 6)
+            HStack(spacing: 5) {
+                Text(timer.currentBlock?.title ?? timer.phase.title).fontWeight(.semibold)
+                Text(timer.planIndex.map { "Block \($0 + 1)/\(timer.plan.count) · " + status.0 } ?? status.0)
+                    .foregroundStyle(status.1)
+                    .contentTransition(.opacity)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
         }
     }
 
-    private var targetSummary: some View {
-        HStack(spacing: 8) {
-            Image(systemName: timer.target == nil ? "scope" : (timer.target!.isEvent ? "calendar" : "checklist"))
-                .font(.system(size: 13)).foregroundStyle(.white.opacity(timer.target == nil ? 0.4 : 0.8))
-                .frame(width: 18)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(timer.target?.title ?? "Kein Fokus-Ziel")
-                    .font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                Text(timer.target?.subtitle ?? "Termin oder Aufgabe wählen")
-                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
-            }
-        }
-        .id(timer.target?.id ?? "none")
-        .transition(.opacity)
-    }
-
-    private func round(_ symbol: String, action: @escaping () -> Void) -> some View {
+    private func round(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .frame(width: 30, height: 30)
-                .background(.white.opacity(0.1), in: Circle())
+                .font(.system(size: 12, weight: .bold))
+                .frame(width: 34, height: 34)
+                .background(.white.opacity(Style.raised), in: Circle())
         }
         .buttonStyle(PressStyle())
-    }
-
-    // MARK: Phase column
-
-    private var phaseColumn: some View {
-        VStack(spacing: 2) {
-            ForEach(FocusPhase.allCases) { p in PhaseRow(phase: p, timer: timer) }
-            Spacer(minLength: 4)
-            WeekChart(week: timer.week, color: FocusPhase.work.color).padding(.horizontal, 8)
-            Spacer(minLength: 4)
-            toggle("Nicht stören koppeln", isOn: Binding(
-                get: { timer.linkDND },
-                set: { on in if !on || DoNotDisturb.ensureSetup() { timer.linkDND = on } }))
-            toggle("Automatisch weiter", isOn: $timer.autoStartNext)
-        }
-    }
-
-    private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.mini)
-        }
-        .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(.white.opacity(0.5))
-        .padding(.horizontal, 8)
+        .opacity(timer.isActive ? 1 : Style.faint)
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
-/// Focused minutes of the last 7 days.
-struct WeekChart: View {
+/// Focused minutes of the last 7 days in one line.
+struct WeekLine: View {
     let week: [(day: Date, minutes: Int)]
     let color: Color
 
     var body: some View {
         let maxM = max(week.map(\.minutes).max() ?? 0, 25)
         let total = week.map(\.minutes).reduce(0, +)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Diese Woche").foregroundStyle(.white.opacity(0.5))
-                Spacer()
-                Text(total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min")
-                    .foregroundStyle(.white.opacity(0.8)).monospacedDigit()
-            }
-            .font(.system(size: 10, weight: .medium))
-            HStack(alignment: .bottom, spacing: 5) {
+        HStack(spacing: 6) {
+            Text("Letzte 7 Tage").foregroundStyle(.white.opacity(Style.dim))
+            Text(total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min")
+                .foregroundStyle(.white.opacity(Style.strong)).monospacedDigit()
+            Spacer()
+            HStack(alignment: .bottom, spacing: 3) {
                 ForEach(week, id: \.day) { d in
-                    let today = cal.isDateInToday(d.day)
-                    VStack(spacing: 2) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(d.minutes > 0 ? color.opacity(today ? 1 : 0.55) : .white.opacity(0.1))
-                            .frame(height: max(3, 22 * CGFloat(d.minutes) / CGFloat(maxM)))
-                            .frame(height: 22, alignment: .bottom)
-                        Text(String(d.day.formatted(.dateTime.weekday(.narrow))))
-                            .font(.system(size: 8, weight: today ? .bold : .medium))
-                            .foregroundStyle(.white.opacity(today ? 0.9 : 0.4))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .help("\(d.minutes) min")
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(d.minutes > 0 ? color.opacity(cal.isDateInToday(d.day) ? 1 : Style.dim) : .white.opacity(Style.raised))
+                        .frame(width: 8, height: max(3, 16 * CGFloat(d.minutes) / CGFloat(maxM)))
+                        .frame(height: 16, alignment: .bottom)
+                        .contentShape(Rectangle())
+                        .help("\(d.day.formatted(.dateTime.weekday(.wide))): \(d.minutes) min")
                 }
             }
         }
+        .font(.system(size: 10, weight: .medium))
     }
 }
 
@@ -591,7 +541,7 @@ struct FocusRing<Center: View>: View {
                         ctx.stroke(p, with: .color(.white.opacity(major ? 0.35 : 0.14)), lineWidth: major ? 1.5 : 1)
                     }
                 }
-                Circle().stroke(.white.opacity(0.08), lineWidth: 4).padding(2)
+                Circle().stroke(.white.opacity(Style.fill), lineWidth: 4).padding(2)
                 Circle()
                     .trim(from: 0, to: fraction)
                     .stroke(color.opacity(dimmed ? 0.5 : 1), style: StrokeStyle(lineWidth: 4, lineCap: .round))
@@ -610,7 +560,8 @@ struct FocusRing<Center: View>: View {
     }
 }
 
-private struct PhaseRow: View {
+/// One phase: symbol and minutes; on hover the minutes can be changed in place.
+private struct PhaseTile: View {
     let phase: FocusPhase
     @ObservedObject var timer: TimerModel
     @State private var hover = false
@@ -618,6 +569,7 @@ private struct PhaseRow: View {
     var body: some View {
         let selected = timer.phase == phase
         let editable = !(selected && timer.isActive)
+        let step = phase == .work ? 5 : 1
         Button {
             guard !(timer.isRunning && selected) else { return }
             withAnimation(.snappy(duration: 0.2)) {
@@ -625,47 +577,42 @@ private struct PhaseRow: View {
                 timer.select(phase)
             }
         } label: {
-            HStack(spacing: 9) {
+            VStack(spacing: 2) {
                 Image(systemName: phase.symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(selected ? phase.color : .white.opacity(0.6))
-                    .frame(width: 16)
-                Text(phase.title)
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? phase.color : .white)
-                    .lineLimit(1).layoutPriority(1)
-                Spacer(minLength: 4)
-                // On hover the minutes turn into a stepper in place: the title never loses width.
-                HStack(spacing: 4) {
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? phase.color : .white.opacity(Style.dim))
+                    .frame(height: 15)
+                HStack(spacing: 0) {
                     if hover && editable {
-                        stepper("minus") { timer.setMinutes(timer.minutes(for: phase) - (phase == .work ? 5 : 1), for: phase) }
-                            .transition(.opacity)
+                        stepper("minus") { timer.setMinutes(timer.minutes(for: phase) - step, for: phase) }.transition(.opacity)
                     }
-                    Text("\(timer.minutes(for: phase))m")
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.6))
-                        .contentTransition(.numericText())
+                    Text(hover && editable ? "\(timer.minutes(for: phase))" : "\(timer.minutes(for: phase)) min")
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(selected ? 1 : Style.dim))
                         .fixedSize()
+                        .frame(maxWidth: .infinity)
                     if hover && editable {
-                        stepper("plus") { timer.setMinutes(timer.minutes(for: phase) + (phase == .work ? 5 : 1), for: phase) }
-                            .transition(.opacity)
+                        stepper("plus") { timer.setMinutes(timer.minutes(for: phase) + step, for: phase) }.transition(.opacity)
                     }
                 }
+                .frame(height: 16)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 27)
-            .background(selected ? phase.color.opacity(0.14) : (hover ? .white.opacity(0.06) : .clear),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 3)
+            .frame(maxWidth: .infinity).frame(height: 40)
+            .background(selected ? phase.color.opacity(0.16) : .white.opacity(hover ? Style.raised : Style.fill),
+                        in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
         .onHover { h in withAnimation(.easeOut(duration: 0.1)) { hover = h } }
+        .help(phase.title)
+        .accessibilityLabel("\(phase.title), \(timer.minutes(for: phase)) Minuten")
     }
 
     private func stepper(_ s: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: { withAnimation(.snappy(duration: 0.15)) { action() } }) {
-            Image(systemName: s).font(.system(size: 8, weight: .heavy))
-                .frame(width: 16, height: 16).background(.white.opacity(0.12), in: Circle())
+        Button(action: action) {
+            Image(systemName: s).font(.system(size: 10, weight: .bold))
+                .frame(width: 16, height: 16).background(.white.opacity(Style.raised), in: Circle())
         }
         .buttonStyle(PressStyle())
     }
@@ -709,11 +656,11 @@ struct FocusTargetList: View {
                     .onSubmit(addCustom)
             }
             .padding(.horizontal, 8).frame(height: 26)
-            .background(.white.opacity(fieldFocused ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(.white.opacity(fieldFocused ? Style.raised : Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
 
             if candidates.isEmpty {
                 Text(calendar.authorized || tasks.authorized ? "Nichts geplant" : "Kalender/Erinnerungen erlauben")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -750,7 +697,7 @@ struct FocusTargetList: View {
                 Text(c.title).font(.system(size: 11, weight: .semibold))
                     .lineLimit(open ? nil : 1)
                     .fixedSize(horizontal: false, vertical: open)
-                Text(c.subtitle).font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                Text(c.subtitle).font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -765,7 +712,7 @@ struct FocusTargetList: View {
             .help(selected ? "Abwählen" : "Als Fokus-Ziel wählen")
         }
         .padding(.horizontal, 7).padding(.vertical, 5)
-        .background(selected ? .white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(selected ? .white.opacity(Style.fill) : .clear, in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
     }
 }
 
@@ -804,10 +751,10 @@ struct PlanProgress: View {
                             Text(it.block.title).font(.system(size: 11, weight: i == 0 ? .semibold : .regular)).lineLimit(1)
                             Spacer(minLength: 4)
                             Text(it.start.formatted(date: .omitted, time: .shortened))
-                                .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+                                .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(Style.dim))
                         }
                         .padding(.horizontal, 7).frame(height: 24)
-                        .background(i == 0 ? .white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(i == 0 ? .white.opacity(Style.fill) : .clear, in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
                         .opacity(i == 0 ? 1 : 0.75)
                     }
                 }
@@ -815,7 +762,7 @@ struct PlanProgress: View {
             .scrollIndicators(.never)
             if let end = items.last?.end {
                 Text("Fertig um \(end.formatted(date: .omitted, time: .shortened))")
-                    .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(Style.dim))
             }
         }
     }
@@ -870,7 +817,7 @@ struct PlanEditor: View {
                         }
                         if timer.plan.isEmpty {
                             Text("Wähle eine Vorlage oder füge Blöcke hinzu")
-                                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                                .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                                 .frame(maxWidth: .infinity).padding(.top, 30)
                         }
                     }
@@ -884,11 +831,11 @@ struct PlanEditor: View {
                     Spacer()
                     if !timer.plan.isEmpty {
                         Button("Leeren") { withAnimation(.snappy(duration: 0.2)) { timer.plan = [] } }
-                            .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                            .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
                     }
                 }
             }
-            Rectangle().fill(.white.opacity(0.08)).frame(width: 1).padding(.vertical, 6)
+            Rectangle().fill(.white.opacity(Style.fill)).frame(width: 1).padding(.vertical, 6)
             summary.frame(width: 190)
         }
     }
@@ -898,7 +845,7 @@ struct PlanEditor: View {
         let focusMin = timer.plan.filter { !$0.isBreak }.map(\.minutes).reduce(0, +)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Start").foregroundStyle(.white.opacity(0.5))
+                Text("Start").foregroundStyle(.white.opacity(Style.dim))
                 Spacer()
                 mini("minus") { startOffset = max(0, startOffset - 15) }
                 Text(startOffset == 0 ? "Jetzt" : startDate.formatted(date: .omitted, time: .shortened))
@@ -938,7 +885,7 @@ struct PlanEditor: View {
 
     private func row(_ k: String, _ v: String) -> some View {
         HStack {
-            Text(k).foregroundStyle(.white.opacity(0.5))
+            Text(k).foregroundStyle(.white.opacity(Style.dim))
             Spacer()
             Text(v).fontWeight(.semibold).monospacedDigit()
         }
@@ -955,8 +902,8 @@ struct PlanEditor: View {
 
     private func mini(_ s: String, _ action: @escaping () -> Void) -> some View {
         Button(action: { withAnimation(.snappy(duration: 0.15)) { action() } }) {
-            Image(systemName: s).font(.system(size: 8, weight: .heavy))
-                .frame(width: 18, height: 18).background(.white.opacity(0.12), in: Circle())
+            Image(systemName: s).font(.system(size: 10, weight: .heavy))
+                .frame(width: 18, height: 18).background(.white.opacity(Style.raised), in: Circle())
         }
         .buttonStyle(PressStyle())
     }
@@ -984,22 +931,22 @@ private struct BlockRow: View {
             HStack(spacing: 4) {
                 step("minus") { block.minutes = max(1, block.minutes - (block.minutes > 10 ? 5 : 1)) }
                 Text("\(block.minutes) min").font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.7)).contentTransition(.numericText()).frame(minWidth: 46)
+                    .foregroundStyle(.white.opacity(Style.strong)).contentTransition(.numericText()).frame(minWidth: 46)
                 step("plus") { block.minutes = min(240, block.minutes + (block.minutes >= 10 ? 5 : 1)) }
             }
-            Button(action: onDelete) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                .buttonStyle(PressStyle()).foregroundStyle(.white.opacity(0.5))
+            Button(action: onDelete) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                .buttonStyle(PressStyle()).foregroundStyle(.white.opacity(Style.dim))
                 .opacity(hover ? 1 : 0).allowsHitTesting(hover)
         }
         .padding(.horizontal, 6).frame(height: 30)
-        .background(.white.opacity(hover ? 0.07 : 0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(.white.opacity(hover ? Style.raised : Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
         .onHover { h in withAnimation(.easeOut(duration: 0.1)) { hover = h } }
     }
 
     private func step(_ s: String, _ action: @escaping () -> Void) -> some View {
         Button(action: { withAnimation(.snappy(duration: 0.15)) { action() } }) {
-            Image(systemName: s).font(.system(size: 8, weight: .heavy))
-                .frame(width: 16, height: 16).background(.white.opacity(0.1), in: Circle())
+            Image(systemName: s).font(.system(size: 10, weight: .heavy))
+                .frame(width: 16, height: 16).background(.white.opacity(Style.raised), in: Circle())
         }
         .buttonStyle(PressStyle())
     }

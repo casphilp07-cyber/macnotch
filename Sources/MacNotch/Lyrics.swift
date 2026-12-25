@@ -145,12 +145,12 @@ struct LyricsView: View {
                 }
             } else if let plain = lyrics.plain {
                 ScrollView {
-                    Text(plain).font(.system(size: fontSize - 1)).foregroundStyle(.white.opacity(0.7))
+                    Text(plain).font(.system(size: fontSize - 1)).foregroundStyle(.white.opacity(Style.strong))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.never)
             } else {
-                Text("Kein Songtext gefunden").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                Text("Kein Songtext gefunden").font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

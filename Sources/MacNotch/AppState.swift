@@ -48,7 +48,7 @@ enum HomePage: String, CaseIterable, Identifiable {
         case .coding: "Claude Code und Terminal, samt Meldungen und Freigaben"
         case .stats: "Prozessor, Arbeitsspeicher und Akku"
         case .files: "Zuletzt benutzte Dateien und Ordner"
-        case .shelf: "Dateien ablegen, Zwischenablage und Screenshots"
+        case .shelf: "Dateien ablegen, Zwischenablage, Screenshots und Geschlossenes"
         case .memo: "Schnelle Notizen"
         }
     }
@@ -91,6 +91,8 @@ struct CompactItem: Equatable {
     var permission: PermissionRequest? = nil
     /// Set when two activities share the closed notch: what the right side shows.
     var split: Split? = nil
+    /// Displays without a notch: everything that is running, side by side.
+    var chips: [IslandChip] = []
 
     struct Split: Equatable {
         enum Content: Equatable {
@@ -207,9 +209,18 @@ final class AppState: ObservableObject {
     }
 
     // Geometry
-    private(set) var notchSize = CGSize(width: 190, height: 32)
-    private(set) var hasHardwareNotch = false
-    private var screenFrame: CGRect = .zero
+    private(set) var geometry = NotchGeometry(hasNotch: true, size: CGSize(width: 190, height: 32), frame: .zero)
+    var notchSize: CGSize { geometry.size }
+    private var screenFrame: CGRect { geometry.frame }
+    /// Space the closed notch keeps free in the middle; only a real notch hides anything there.
+    var compactGap: CGFloat { geometry.hasNotch ? notchSize.width : 12 }
+
+    /// Free part of the menu bar; nil if unknown or if there is no menu bar to keep clear of.
+    @Published private(set) var menuRoom: MenuBarRoom?
+    private let menuBar = MenuBarModel()
+    /// The pointer is in the menu bar beside the closed notch and the menus' positions are unknown:
+    /// the notch then draws back, so every menu can be reached.
+    @Published private(set) var menusWanted = false
 
     // Features
     let media = MediaController()
@@ -224,6 +235,7 @@ final class AppState: ObservableObject {
     let coding = CodingModel()
     let files = FilesModel()
     let clipboard = ClipboardModel()
+    let reopen = ReopenModel()
 
     weak var panel: NotchPanel?
     private var bag = Set<AnyCancellable>()
@@ -261,9 +273,86 @@ final class AppState: ObservableObject {
     var mode: NotchMode {
         if expanded { return .expanded }
         if let a = alert { return a.isDetail ? .detail(a) : .compact(a) }
-        if let l = liveActivity { return .compact(l) }
+        // No free spot next to the menus: just the notch.
+        if let l = liveActivity, compactLayout(for: l) != nil { return .compact(l) }
         return .idle
     }
+
+    /// Colour of the activity that found no room next to the menus; shown as a small light under the notch.
+    var hiddenActivity: Color? {
+        guard !expanded, alert == nil, let l = liveActivity, compactLayout(for: l) == nil else { return nil }
+        if let chip = l.chips.first(where: { $0.id != "music" }), case .symbol(_, let color, _) = chip.content { return color }
+        if let unread = l.split?.unread { return unread.symbol.1 }
+        if case .symbol(_, let color) = l.left { return color }
+        return media.accent
+    }
+    static let lightHeight: CGFloat = 7
+
+    /// Keeps clear of the menus: normally icon and text sit on either side of the notch; if one side is
+    /// taken, both move to the other. nil: no room at all.
+    func compactLayout(for item: CompactItem) -> CompactLayout? {
+        if menusWanted, alert != item { return nil }
+        let side = compactSide(for: item)
+        let normal = CompactLayout(icon: side, text: side)
+        guard geometry.hasNotch else {
+            let tooWide = item.chips.isEmpty && compactGap + 2 * side > islandSpan.end - islandSpan.start
+            return tooWide && alert != item ? nil : normal
+        }
+        guard let room = menuRoom else { return normal }
+        let left = screenFrame.width / 2 - notchSize.width / 2 - room.start - 8
+        let right = room.end - screenFrame.width / 2 - notchSize.width / 2 - 8
+        if left >= side, right >= side { return normal }
+        let icon = notchSize.height + 6
+        let text = item.timerControls ? 118 : item.label != nil ? 98 : side
+        var options = [CompactLayout(icon: icon, text: text, showLabel: false)]
+        if item.label != nil { options.insert(CompactLayout(icon: icon + 74, text: text), at: 0) }
+        for var o in options {
+            if right >= o.icon + o.text { o.place = .right; return o }
+            if left >= o.icon + o.text { o.place = .left; return o }
+        }
+        // Short messages may cover a menu for a moment.
+        return alert == item ? normal : nil
+    }
+
+    // MARK: Position
+
+    /// Stretch of the menu bar the island may use, from the screen's left edge.
+    private var islandSpan: (start: CGFloat, end: CGFloat) {
+        guard let room = menuRoom else { return (0, screenFrame.width) }
+        return (room.start + 14, max(room.start + 14, room.end - 14))
+    }
+    /// How far an island of this width has to move away from the middle.
+    private func islandOffset(width: CGFloat) -> CGFloat {
+        let (start, end) = islandSpan, mid = screenFrame.width / 2
+        let center = end - start < width ? (start + end) / 2 : min(max(mid, start + width / 2), end - width / 2)
+        let limit = max(0, NotchPanel.size.width / 2 - width / 2 - 10)
+        return min(max(center - mid, -limit), limit)
+    }
+    private var idleWidth: CGFloat {
+        geometry.hasNotch ? notchSize.width : min(notchSize.width, max(36, islandSpan.end - islandSpan.start))
+    }
+    /// The part of the open notch that sits in the menu bar.
+    var neck: (width: CGFloat, offset: CGFloat) {
+        guard !geometry.hasNotch else { return (notchSize.width, 0) }
+        let limit = (Self.expandedSize.width - idleWidth) / 2 - 24
+        return (idleWidth, min(max(islandOffset(width: idleWidth), -limit), limit))
+    }
+    /// Distance of the notch shape from the middle of the screen.
+    var currentOffset: CGFloat {
+        switch mode {
+        case .expanded, .detail: return 0
+        case .idle: return geometry.hasNotch ? 0 : islandOffset(width: idleWidth)
+        case .compact(let item):
+            guard geometry.hasNotch else { return islandOffset(width: currentSize.width) }
+            guard let l = compactLayout(for: item) else { return 0 }
+            switch l.place {
+            case .both: return 0
+            case .left: return -(l.icon + l.text) / 2
+            case .right: return (l.icon + l.text) / 2
+            }
+        }
+    }
+    private var centerX: CGFloat { screenFrame.midX + currentOffset }
 
     var currentSize: CGSize {
         switch mode {
@@ -272,11 +361,27 @@ final class AppState: ObservableObject {
             return CGSize(width: max(notchSize.width + 330, 560), height: notchSize.height + 104)
         case .detail(let item) where item.permission != nil:
             return CGSize(width: max(notchSize.width + 330, 560), height: notchSize.height + 156)
-        case .detail: return CGSize(width: max(notchSize.width + 160, 380), height: notchSize.height + 64)
-        case .compact(let item): return CGSize(width: notchSize.width + compactSide(for: item) * 2, height: notchSize.height)
+        case .detail(let item): return CGSize(width: detailWidth(item), height: notchSize.height + 64)
+        case .compact(let item) where !item.chips.isEmpty:
+            return CGSize(width: IslandChip.totalWidth(item.chips, height: notchSize.height), height: notchSize.height)
+        case .compact(let item):
+            let l = compactLayout(for: item)
+            return CGSize(width: compactGap + (l.map { $0.icon + $0.text } ?? 0), height: notchSize.height)
         case .idle:
-            return hovering ? CGSize(width: notchSize.width + 14, height: notchSize.height + 4) : notchSize
+            return CGSize(width: idleWidth + (hovering ? 14 : 0), height: notchSize.height + (hovering ? 4 : 0) + (hiddenActivity == nil ? 0 : Self.lightHeight))
         }
+    }
+
+    /// Messages are as wide as their text needs, within limits.
+    private func detailWidth(_ item: CompactItem) -> CGFloat {
+        func width(_ s: String?, _ size: CGFloat, _ weight: NSFont.Weight) -> CGFloat {
+            ceil(((s ?? "") as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width)
+        }
+        let button = item.actionTitle.map { width($0, 12, .semibold) + 28 + 12 } ?? 0
+        let text = max(width(item.title, 15, .semibold), width(item.subtitle, 12, .regular))
+        // Margins, icon, gaps.
+        let needed = 44 + 36 + 12 + text + 20 + button
+        return min(max(notchSize.width + 160, 380, needed), 520)
     }
 
     var radii: (top: CGFloat, bottom: CGFloat) {
@@ -305,6 +410,9 @@ final class AppState: ObservableObject {
             ? coding.unseenFailed.map { .init(failed: $0, count: coding.unseenCount) } : nil
         let music = media.isPlaying && isOn(.media)
         let charging = showChargingLive && battery.isCharging
+        if !geometry.hasNotch, let island = islandActivity(ear: ear, unread: unread, music: music, charging: charging) {
+            return island
+        }
         let battery = CompactItem.Split.Content.symbol("bolt.fill", .green, "\(battery.level)%")
 
         if music {
@@ -352,6 +460,42 @@ final class AppState: ObservableObject {
         return nil
     }
 
+    /// Without a notch nothing has to share: every activity gets its own place. A single one other than
+    /// music keeps the normal compact view, e.g. the timer with its buttons.
+    private func islandActivity(ear: (symbol: String, color: Color, text: String?)?, unread: CompactItem.Unread?,
+                                music: Bool, charging: Bool) -> CompactItem? {
+        var chips: [IslandChip] = []
+        if music { chips.append(.init(id: "music", content: .music(title: nil), page: .media)) }
+        if timer.isActive {
+            chips.append(.init(id: "timer", content: .symbol(timer.phase.symbol, timer.phase.color.opacity(timer.isRunning ? 1 : 0.5),
+                                                             timer.remainingText), page: .timer))
+        }
+        if let ear { chips.append(.init(id: "coding", content: .symbol(ear.symbol, ear.color, ear.text), page: .coding)) }
+        if let unread {
+            chips.append(.init(id: "unread", content: .symbol(unread.symbol.0, unread.symbol.1,
+                                                              unread.count > 1 ? "\(unread.count)" : nil), page: .coding))
+        }
+        if charging { chips.append(.init(id: "charging", content: .symbol("bolt.fill", .green, "\(battery.level)%"), page: .stats)) }
+        let space = islandSpan.end - islandSpan.start
+        if !music, chips.count <= 1 {
+            // The normal view is wider than a chip.
+            guard let chip = chips.first, space < compactGap + 2 * (chip.id == "timer" ? 130 : 128) else { return nil }
+        }
+        // Up to three activities leave room for the song title.
+        if music, chips.count <= 3, !media.title.isEmpty { chips[0].content = .music(title: media.title) }
+        // Little room between menus and status icons: the least urgent things go first.
+        if IslandChip.totalWidth(chips, height: notchSize.height) > space, music { chips[0].content = .music(title: nil) }
+        for id in ["charging", "music", "timer", "coding"]
+        where chips.count > 1 && IslandChip.totalWidth(chips, height: notchSize.height) > space {
+            chips.removeAll { $0.id == id }
+        }
+        guard IslandChip.totalWidth(chips, height: notchSize.height) <= space else { return nil }
+        // The width is part of the id, so every change of size is animated.
+        let width = Int(IslandChip.totalWidth(chips, height: notchSize.height))
+        return CompactItem(id: "island-\(width)-" + chips.map(\.id).joined(separator: "+"), left: .artwork,
+                           page: chips[0].page, chips: chips)
+    }
+
     // MARK: Lifecycle
 
     func start() {
@@ -361,6 +505,17 @@ final class AppState: ObservableObject {
         weather.start()
         clipboard.isWanted = { [weak self] in self?.isOn(.shelf) ?? false }
         clipboard.launch()
+        reopen.onMessage = { [weak self] title, subtitle, url in
+            self?.showAlert(CompactItem(id: "reopen-\(UUID().uuidString)", left: .symbol("arrow.uturn.backward", .white),
+                                        title: title, subtitle: subtitle, isDetail: true,
+                                        actionTitle: url == nil ? nil : "Öffnen", actionURL: url),
+                            duration: url == nil ? 2.5 : 8)
+        }
+        reopen.launch()
+        menuBar.onChange = { [weak self] room in
+            withAnimation(.notchShift) { self?.menuRoom = room }
+        }
+        menuBar.start()
         lockScreen.start()
         battery.onEvent = { [weak self] item in
             guard let self, self.showBatteryAlerts else { return }
@@ -439,20 +594,14 @@ final class AppState: ObservableObject {
         let screens = NSScreen.screens
         guard let screen = screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? screens.first,
               let panel else { return }
-        screenFrame = screen.frame
-        if screen.safeAreaInsets.top > 0,
-           let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
-            hasHardwareNotch = true
-            notchSize = CGSize(width: screen.frame.width - l.width - r.width, height: screen.safeAreaInsets.top)
-        } else {
-            hasHardwareNotch = false
-            let menuBar = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
-            notchSize = CGSize(width: 190, height: menuBar)
-        }
+        geometry = .detect(screen)
+        menuBar.screen = screen
+        menuBar.notchMid = geometry.hasNotch ? screen.frame.width / 2 : nil
+        menuBar.refresh()
         let size = NotchPanel.size
         if panel.level != .screenSaver { panel.level = .screenSaver }
-        panel.setFrame(CGRect(x: screen.frame.midX - size.width / 2,
-                              y: screen.frame.maxY - size.height,
+        panel.setFrame(CGRect(x: screenFrame.midX - size.width / 2,
+                              y: screenFrame.maxY - size.height,
                               width: size.width, height: size.height), display: true)
         objectWillChange.send()
     }
@@ -633,7 +782,17 @@ final class AppState: ObservableObject {
         if case .detail = mode { dismissAlert(); return }
         // Shared notch: the side that was clicked decides.
         let live = liveActivity
-        let livePage = NSEvent.mouseLocation.x > screenFrame.midX ? live?.split?.page ?? live?.page : live?.page
+        if alert == nil, let chips = live?.chips, !chips.isEmpty {
+            let x = NSEvent.mouseLocation.x - (centerX - currentSize.width / 2)
+            open(page: IslandChip.at(x, in: chips, height: notchSize.height)?.page ?? page)
+            return
+        }
+        var border = screenFrame.midX
+        if let live, let l = compactLayout(for: live) {
+            if l.place == .right { border += compactGap / 2 + l.icon }
+            if l.place == .left { border -= compactGap / 2 + l.text }
+        }
+        let livePage = NSEvent.mouseLocation.x > border ? live?.split?.page ?? live?.page : live?.page
         let target = alert?.page ?? livePage ?? page
         open(page: target)
     }
@@ -652,7 +811,7 @@ final class AppState: ObservableObject {
         park(for: item)
         if alert?.id == "volume" { alert = item } else { withAnimation(.notchSpring) { alert = item } }
         let work = DispatchWorkItem { [weak self] in
-            withAnimation(.notchSpring) { self?.alert = nil }
+            withAnimation(.notchClose) { self?.alert = nil }
             self?.showNextAlert()
         }
         alertWork = work
@@ -675,7 +834,7 @@ final class AppState: ObservableObject {
         let s = currentSize
         let t = radii.top
         let extra = expanded ? Self.dockHeight + Self.dockGap : 0
-        return CGRect(x: screenFrame.midX - s.width / 2 - t - margin,
+        return CGRect(x: centerX - s.width / 2 - t - margin,
                       y: screenFrame.maxY - s.height - extra - margin,
                       width: s.width + 2 * t + 2 * margin,
                       height: s.height + extra + margin + 2)
@@ -686,7 +845,7 @@ final class AppState: ObservableObject {
         let p = NSEvent.mouseLocation
         guard notchRect(margin: 6).contains(p) else { return }
         // Inline timer buttons live on the right ear; let SwiftUI handle those.
-        if case .compact(let item) = mode, item.timerControls, p.x > screenFrame.midX + notchSize.width / 2 { return }
+        if case .compact(let item) = mode, item.timerControls, p.x > centerX + currentSize.width / 2 - 118 { return }
         // Same for the action button on the right of a detail alert.
         if case .detail(let item) = mode, (item.actionURL != nil || item.actionID != nil), p.x > screenFrame.midX + 40 { return }
         if case .detail(let item) = mode, item.event != nil || item.permission != nil { return }
@@ -788,7 +947,7 @@ final class AppState: ObservableObject {
         }
         let p = NSEvent.mouseLocation
         // Only the top strip counts, so scrolling a list inside the open notch never closes it.
-        let strip = CGRect(x: screenFrame.midX - currentSize.width / 2, y: screenFrame.maxY - notchSize.height - 6,
+        let strip = CGRect(x: centerX - currentSize.width / 2, y: screenFrame.maxY - notchSize.height - 6,
                            width: currentSize.width, height: notchSize.height + 6)
         guard strip.contains(p) || (!expanded && notchRect(margin: 6).contains(p)) else { return }
         scrollAccum += e.scrollingDeltaY * (e.isDirectionInvertedFromDevice ? 1 : -1)
@@ -816,7 +975,7 @@ final class AppState: ObservableObject {
             let inside = notchRect(margin: 14).contains(p)
             // The menu bar beside the narrow neck stays clickable.
             let inMenuBand = p.y > screenFrame.maxY - notchSize.height
-                && abs(p.x - screenFrame.midX) > notchSize.width / 2 + radii.top
+                && abs(p.x - screenFrame.midX - neck.offset) > neck.width / 2 + radii.top
             panel.ignoresMouseEvents = !inside || inMenuBand
             // Never close while the user is typing in a field (task, focus target, city).
             let typing = panel.isKeyWindow && panel.firstResponder is NSTextView
@@ -834,10 +993,15 @@ final class AppState: ObservableObject {
         }
 
         let inside = notchRect(margin: 4).contains(p)
+        let inMenuBar = p.y > screenFrame.maxY - notchSize.height && p.y <= screenFrame.maxY + 1
+            && p.x >= screenFrame.minX && p.x <= screenFrame.maxX
+        // Coming straight up onto the notch means the notch; from the side, the menus. Stays until the pointer leaves.
+        let wanted = menuRoom == nil && inMenuBar && (menusWanted || !inside)
+        if wanted != menusWanted { withAnimation(.notchShift) { menusWanted = wanted } }
         panel.ignoresMouseEvents = !inside
         checkAlertDeadline(hovered: inside)
         if inside != hovering {
-            withAnimation(.notchSpring) { hovering = inside }
+            withAnimation(.notchShift) { hovering = inside }
             hoverStart = inside ? Date() : nil
         }
         // A file held over the closed notch opens the shelf to drop it on.
@@ -856,8 +1020,14 @@ final class AppState: ObservableObject {
 }
 
 extension Animation {
+    /// With "Reduce Motion" the shape changes quickly and without springing.
+    private static func gentle(_ normal: Animation) -> Animation {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .easeOut(duration: 0.12) : normal
+    }
     /// Opening: a touch of bounce so the island feels alive.
-    static let notchSpring = Animation.spring(duration: 0.42, bounce: 0.18)
+    static var notchSpring: Animation { gentle(.spring(duration: 0.42, bounce: 0.18)) }
     /// Closing: faster and without bounce — the system is responding, not the user deciding.
-    static let notchClose = Animation.spring(duration: 0.32, bounce: 0)
+    static var notchClose: Animation { gentle(.spring(duration: 0.32, bounce: 0)) }
+    /// Hovering and making way for menus happen all the time: short and calm.
+    static var notchShift: Animation { gentle(.spring(duration: 0.2, bounce: 0)) }
 }

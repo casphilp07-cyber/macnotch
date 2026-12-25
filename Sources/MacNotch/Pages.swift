@@ -24,20 +24,20 @@ struct StatsPage: View {
                  stats.memHistory, .purple)
             if battery.hasBattery {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Akku").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+                    Text("Akku").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(Style.dim))
                     Text("\(battery.level)%").font(.system(size: 20, weight: .semibold).monospacedDigit())
                     Spacer()
                     Label(battery.isCharging ? "Lädt" : (battery.onAC ? "Netzteil" : "Akku"),
                           systemImage: battery.isCharging ? "bolt.fill" : "powerplug")
-                        .font(.system(size: 11)).foregroundStyle(battery.isCharging ? .green : .white.opacity(0.6))
+                        .font(.system(size: 11)).foregroundStyle(battery.isCharging ? .green : .white.opacity(Style.dim))
                     if let m = battery.minutesToFull {
-                        Text("Voll in \(m / 60)h \(m % 60)m").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                        Text("Voll in \(m / 60)h \(m % 60)m").font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     }
                 }
                 .padding(12)
                 .frame(width: 120)
                 .frame(maxHeight: .infinity, alignment: .topLeading)
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
             }
         }
         .onAppear { stats.start() }
@@ -46,13 +46,13 @@ struct StatsPage: View {
 
     private func card(_ title: String, _ value: String, _ history: [Double], _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
-            Text(value).font(.system(size: 18, weight: .semibold).monospacedDigit())
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(Style.dim))
+            Text(value).font(.system(size: 20, weight: .semibold).monospacedDigit())
             Sparkline(values: history, color: color)
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
     }
 }
 
@@ -68,11 +68,11 @@ struct MemoPage: View {
                 .scrollContentBackground(.hidden)
                 .padding(8)
             if text.isEmpty {
-                Text("Notiz schreiben …").foregroundStyle(.white.opacity(0.3)).padding(.leading, 13).padding(.top, 8)
+                Text("Notiz schreiben …").foregroundStyle(.white.opacity(Style.dim)).padding(.leading, 13).padding(.top, 8)
                     .allowsHitTesting(false)
             }
         }
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
     }
 }
 

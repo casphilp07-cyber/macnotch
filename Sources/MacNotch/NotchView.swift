@@ -10,15 +10,22 @@ struct NotchShape: Shape {
     /// so menu items never collide with it; the body flares out below.
     var neck: CGFloat = 0
     var neckHeight: CGFloat = 0
+    /// Moves the neck sideways, where the island makes way for menus.
+    var neckOffset: CGFloat = 0
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
-        get { .init(.init(topRadius, bottomRadius), neck) }
-        set { topRadius = newValue.first.first; bottomRadius = newValue.first.second; neck = newValue.second }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { .init(.init(topRadius, bottomRadius), .init(neck, neckOffset)) }
+        set {
+            topRadius = newValue.first.first; bottomRadius = newValue.first.second
+            neck = newValue.second.first; neckOffset = newValue.second.second
+        }
     }
 
     func path(in r: CGRect) -> Path {
         let t = topRadius, b = bottomRadius
-        let n = max(0, neck), s = min(12, n / 2), nh = neckHeight
+        // Left and right inset; `n` is reassigned before the right side is drawn.
+        var n = max(0, neck + neckOffset)
+        let s = min(12, max(0, neck - abs(neckOffset)) / 2), nh = neckHeight
         var p = Path()
         // left side, top → bottom
         p.move(to: CGPoint(x: r.minX + n, y: r.minY))
@@ -34,6 +41,7 @@ struct NotchShape: Shape {
         p.addLine(to: CGPoint(x: r.maxX - t - b, y: r.maxY))
         p.addQuadCurve(to: CGPoint(x: r.maxX - t, y: r.maxY - b), control: CGPoint(x: r.maxX - t, y: r.maxY))
         // right side, bottom → top
+        n = max(0, neck - neckOffset)
         if n > 0.5 {
             p.addLine(to: CGPoint(x: r.maxX - t, y: nh + s))
             p.addQuadCurve(to: CGPoint(x: r.maxX - t - s, y: nh), control: CGPoint(x: r.maxX - t, y: nh))
@@ -54,9 +62,10 @@ struct NotchRootView: View {
         let size = state.currentSize
         let r = state.radii
         let mode = state.mode
-        let neck = mode == .expanded ? max(0, (size.width - state.notchSize.width) / 2) : 0
+        let neck = mode == .expanded ? max(0, (size.width - state.neck.width) / 2) : 0
         let shape = NotchShape(topRadius: r.top, bottomRadius: r.bottom,
-                               neck: neck, neckHeight: state.notchSize.height)
+                               neck: neck, neckHeight: state.notchSize.height,
+                               neckOffset: mode == .expanded ? state.neck.offset : 0)
 
         VStack(spacing: AppState.dockGap) {
             ZStack(alignment: .top) {
@@ -83,6 +92,7 @@ struct NotchRootView: View {
                 Divider()
                 Button("MacNotch beenden") { NSApp.terminate(nil) }
             }
+            .offset(x: state.currentOffset)
 
             if mode == .expanded {
                 ModuleDock(state: state)
@@ -91,7 +101,7 @@ struct NotchRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(mode == .idle ? .notchClose : .notchSpring, value: mode.key)
-        .animation(.notchSpring, value: state.hovering)
+        .animation(.notchShift, value: state.hovering)
         .environment(\.colorScheme, .dark)
     }
 
@@ -99,10 +109,21 @@ struct NotchRootView: View {
     private func content(_ mode: NotchMode) -> some View {
         switch mode {
         case .idle:
-            Color.clear
+            if let color = state.hiddenActivity {
+                Capsule().fill(color).frame(width: 34, height: 3)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 3)
+                    .transition(.opacity)
+                    .accessibilityLabel("Aktivität läuft")
+            } else {
+                Color.clear
+            }
         case .compact(let item):
-            CompactView(item: item, state: state)
-                .transition(.notchContent)
+            Group {
+                if item.chips.isEmpty { CompactView(item: item, state: state) }
+                else { IslandView(chips: item.chips, state: state) }
+            }
+            .transition(.notchContent)
         case .detail(let item):
             Group {
                 if let r = item.permission { PermissionCard(request: r, state: state) }
@@ -131,8 +152,8 @@ struct ModuleDock: View {
         }
         .padding(4)
         .frame(height: AppState.dockHeight)
-        .background(.black.opacity(0.85), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+        .background(.black, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(Style.fill)))
         .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
 }
@@ -149,14 +170,14 @@ private struct DockButton: View {
             Image(systemName: page.symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 30, height: 26)
-                .foregroundStyle(active || hover ? .white : .white.opacity(0.45))
+                .foregroundStyle(active || hover ? .white : .white.opacity(Style.dim))
                 .background {
                     if active {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(.white.opacity(0.16))
+                        RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous)
+                            .fill(.white.opacity(Style.raised))
                             .matchedGeometryEffect(id: "active", in: ns)
                     } else if hover {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.07))
+                        RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous).fill(.white.opacity(Style.fill))
                     }
                 }
                 .contentShape(Rectangle())
@@ -176,20 +197,23 @@ struct CompactView: View {
     var body: some View {
         let h = state.notchSize.height
         let side = state.compactSide(for: item)
+        let l = state.compactLayout(for: item) ?? CompactLayout(icon: side, text: side)
         HStack(spacing: 0) {
-            left(h: h)
+            if l.place == .right { Color.clear.frame(width: state.compactGap) }
+            left(h: h, showLabel: l.showLabel)
                 .padding(.leading, 10)
-                .frame(width: side, alignment: item.label == nil ? .center : .leading)
-            Spacer(minLength: state.notchSize.width)
+                .frame(width: l.icon, alignment: item.label == nil ? .center : .leading)
+            if l.place == .both { Spacer(minLength: state.compactGap) }
             right
                 .padding(.trailing, 10)
-                .frame(width: side, alignment: item.label == nil && !item.timerControls ? .center : .trailing)
+                .frame(width: l.text, alignment: item.label == nil && !item.timerControls ? .center : .trailing)
+            if l.place == .left { Color.clear.frame(width: state.compactGap) }
         }
         .frame(height: h)
     }
 
     @ViewBuilder
-    private func left(h: CGFloat) -> some View {
+    private func left(h: CGFloat, showLabel: Bool) -> some View {
         HStack(spacing: 7) {
             switch item.left {
             case .symbol(let name, let color):
@@ -198,11 +222,11 @@ struct CompactView: View {
                     .foregroundStyle(color)
                     .contentTransition(.symbolEffect(.replace))
             case .artwork:
-                ArtworkView(image: state.media.artwork, size: h - 12, radius: 6)
+                ArtworkView(image: state.media.artwork, size: h - 12, radius: Style.radiusS)
                     .overlay(alignment: .bottomTrailing) {
                         if let b = item.split?.badge {
                             Image(systemName: b.symbol)
-                                .font(.system(size: 7, weight: .bold)).foregroundStyle(b.color)
+                                .font(.system(size: 8, weight: .bold)).foregroundStyle(b.color)
                                 .frame(width: 13, height: 13)
                                 .background(.black, in: Circle())
                                 .offset(x: 5, y: 4)
@@ -210,10 +234,10 @@ struct CompactView: View {
                         }
                     }
             }
-            if let label = item.label {
+            if showLabel, let label = item.label {
                 Text(label)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white.opacity(Style.strong))
                     .lineLimit(1)
             }
         }
@@ -225,18 +249,16 @@ struct CompactView: View {
             HStack(spacing: 8) {
                 if let u = split.unread {
                     HStack(spacing: 3) {
-                        Image(systemName: u.symbol.0).font(.system(size: 14, weight: .semibold)).foregroundStyle(u.symbol.1)
+                        Image(systemName: u.symbol.0).font(.system(size: 13, weight: .semibold)).foregroundStyle(u.symbol.1)
                         if u.count > 1 { Text("\(u.count)").foregroundStyle(.white) }
                     }
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
                 switch split.content {
                 case .none: EmptyView()
                 case .time:
                     Text(state.timer.remainingText)
                         .foregroundStyle(state.timer.phase.color.opacity(state.timer.isRunning ? 1 : 0.5))
-                        .contentTransition(.numericText(countsDown: true))
-                        .animation(.snappy, value: state.timer.remaining)
                 case .symbol(let name, let color, let text):
                     HStack(spacing: 4) {
                         Image(systemName: name).foregroundStyle(color).contentTransition(.symbolEffect(.replace))
@@ -253,8 +275,6 @@ struct CompactView: View {
             HStack(spacing: 10) {
                 Text(state.timer.remainingText)
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(countsDown: true))
-                    .animation(.snappy, value: state.timer.remaining)
                 Button { state.timer.isRunning ? state.timer.pause() : state.timer.resume() } label: {
                     Image(systemName: state.timer.isRunning ? "pause.fill" : "play.fill")
                         .contentTransition(.symbolEffect(.replace))
@@ -292,7 +312,7 @@ struct LevelBars: View {
         HStack(alignment: .bottom, spacing: 2) {
             ForEach(0..<Self.count, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(i < filled ? tint : .white.opacity(0.18))
+                    .fill(i < filled ? tint : .white.opacity(Style.raised))
                     .frame(width: 2.5, height: 4 + CGFloat(i) * 1.3)
             }
         }
@@ -317,9 +337,9 @@ struct DetailView: View {
                         .symbolEffect(.bounce, value: item.id)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title ?? "").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(item.title ?? "").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                     if let s = item.subtitle {
-                        Text(s).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                        Text(s).font(.system(size: 12)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
@@ -359,8 +379,8 @@ struct ExpandedView: View {
                         Label(chip.0, systemImage: chip.1)
                             .font(.system(size: 10, weight: .semibold))
                             .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(.white.opacity(0.12), in: Capsule())
-                            .foregroundStyle(.white.opacity(0.8))
+                            .background(.white.opacity(Style.raised), in: Capsule())
+                            .foregroundStyle(.white.opacity(Style.strong))
                             .transition(.opacity)
                     }
                 }
@@ -369,7 +389,7 @@ struct ExpandedView: View {
                 Spacer(minLength: 12)
                 HStack(spacing: 12) { headerActions }
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(Style.strong))
                     .buttonStyle(PressStyle())
             }
             .padding(.horizontal, 18)
@@ -395,7 +415,7 @@ struct ExpandedView: View {
                 }
                 case .weather: WeatherPage(weather: state.weather)
                 case .files: FilesPage(model: state.files) { state.collapse() }
-                case .shelf: ShelfPage(model: state.files, clipboard: state.clipboard,
+                case .shelf: ShelfPage(model: state.files, clipboard: state.clipboard, reopen: state.reopen,
                                        dragActive: state.fileDragActive) { state.collapse() }
                 case .memo: MemoPage()
                 }
@@ -440,8 +460,8 @@ struct ExpandedView: View {
                       systemImage: state.timer.planning ? "checkmark" : "calendar.day.timeline.left")
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 9).frame(height: 22)
-                    .background(.white.opacity(state.timer.planning ? 0.22 : 0.12), in: Capsule())
-                    .foregroundStyle(.white.opacity(0.85))
+                    .background(.white.opacity(state.timer.planning ? Style.selected : Style.raised), in: Capsule())
+                    .foregroundStyle(.white.opacity(Style.strong))
             }
             .help("Lern- oder Arbeitsperiode durchplanen")
         case .media where state.media.hasTrack:
@@ -473,12 +493,12 @@ private struct ToastView: View {
             HStack(spacing: 6) {
                 if case .symbol(let name, let color) = item.left { Image(systemName: name).foregroundStyle(color) }
                 Text(item.title ?? "").foregroundStyle(.white).layoutPriority(1)
-                if let s = item.subtitle { Text(s).foregroundStyle(.white.opacity(0.55)) }
+                if let s = item.subtitle { Text(s).foregroundStyle(.white.opacity(Style.dim)) }
             }
             .font(.system(size: 11, weight: .semibold))
             .lineLimit(1)
             .padding(.horizontal, 10).frame(height: 24)
-            .background(.white.opacity(0.14), in: Capsule())
+            .background(.white.opacity(Style.raised), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
@@ -626,7 +646,7 @@ struct TrackText: View {
         ZStack(alignment: .leading) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: titleSize, weight: .semibold)).lineLimit(titleLines)
-                Text(artist).font(.system(size: artistSize)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                Text(artist).font(.system(size: artistSize)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
             }
             .id(title + "|" + artist)
             .transition(.blurFade)

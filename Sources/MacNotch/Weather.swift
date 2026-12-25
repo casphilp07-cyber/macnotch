@@ -246,7 +246,7 @@ struct WeatherPage: View {
             } else {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Standort wird bestimmt …").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                    Text("Standort wird bestimmt …").font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     Button("Stadt eingeben") { showCityPrompt = true }
                         .buttonStyle(ChipStyle(active: false))
                 }
@@ -262,10 +262,10 @@ struct WeatherPage: View {
     private var current: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Image(systemName: "location.fill").font(.system(size: 9))
+                Image(systemName: "location.fill").font(.system(size: 10))
                 Text(weather.city.isEmpty ? "Hier" : weather.city).lineLimit(1)
             }
-            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: weather.symbol).symbolRenderingMode(.multicolor)
                     .font(.system(size: 34))
@@ -276,7 +276,7 @@ struct WeatherPage: View {
             Text(weather.condition).font(.system(size: 12, weight: .semibold))
             if let today = weather.days.first {
                 Text("H: \(WeatherModel.deg(today.max))  T: \(WeatherModel.deg(today.min))")
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(Style.dim))
             }
             Spacer(minLength: 0)
             HStack(spacing: 10) {
@@ -304,7 +304,7 @@ struct WeatherPage: View {
             ForEach(Array(weather.hours.prefix(8).enumerated()), id: \.element.id) { i, h in
                 VStack(spacing: 5) {
                     Text(i == 0 ? "Jetzt" : h.id.formatted(.dateTime.hour(.twoDigits(amPM: .omitted))))
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
                     Image(systemName: WeatherModel.symbol(h.code, isDay: h.isDay)).symbolRenderingMode(.multicolor)
                         .font(.system(size: 15)).frame(height: 18)
                     Text(WeatherModel.deg(h.temp)).font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -313,8 +313,8 @@ struct WeatherPage: View {
             }
         }
         .padding(.vertical, 8)
-        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous).strokeBorder(.white.opacity(Style.fill)))
     }
 
     private var daily: some View {
@@ -326,10 +326,10 @@ struct WeatherPage: View {
                         .font(.system(size: 11, weight: .semibold)).frame(width: 40, alignment: .leading)
                     Image(systemName: WeatherModel.symbol(d.code)).symbolRenderingMode(.multicolor)
                         .font(.system(size: 12)).frame(width: 20)
-                    Text(d.rain >= 20 ? "\(d.rain)%" : "").font(.system(size: 9, weight: .semibold))
+                    Text(d.rain >= 20 ? "\(d.rain)%" : "").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.cyan).frame(width: 26, alignment: .leading)
                     Text(WeatherModel.deg(d.min)).font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.5)).frame(width: 28, alignment: .trailing)
+                        .foregroundStyle(.white.opacity(Style.dim)).frame(width: 28, alignment: .trailing)
                     TempRange(lo: lo, hi: hi, min: d.min, max: d.max)
                     Text(WeatherModel.deg(d.max)).font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .frame(width: 28, alignment: .leading)
@@ -338,13 +338,13 @@ struct WeatherPage: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous).strokeBorder(.white.opacity(Style.fill)))
     }
 
     private var cityPrompt: some View {
         VStack(spacing: 10) {
-            Image(systemName: "location.slash").font(.system(size: 22)).foregroundStyle(.white.opacity(0.5))
+            Image(systemName: "location.slash").font(.system(size: 20)).foregroundStyle(.white.opacity(Style.dim))
             Text("Kein Standortzugriff – gib deine Stadt ein").font(.system(size: 12, weight: .semibold))
             CityField(weather: weather)
         }
@@ -353,8 +353,8 @@ struct WeatherPage: View {
 
     private func stat(_ s: String, _ t: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: s).font(.system(size: 9)).foregroundStyle(.white.opacity(0.5))
-            Text(t).font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+            Image(systemName: s).font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
+            Text(t).font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(Style.strong))
         }
     }
 }
@@ -369,10 +369,10 @@ struct CityField: View {
             TextField("z. B. Wien", text: $text)
                 .textFieldStyle(.plain).font(.system(size: 12))
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(.white.opacity(0.1), in: Capsule())
+                .background(.white.opacity(Style.raised), in: Capsule())
                 .frame(width: 180)
                 .onSubmit(submit)
-            Button("OK", action: submit).buttonStyle(ChipStyle(active: true))
+            Button("OK", action: submit).buttonStyle(ChipStyle(primary: true))
         }
     }
 
@@ -390,10 +390,10 @@ private extension View {
                         Text("Stadt für das Wetter").font(.system(size: 12, weight: .semibold))
                         CityField(weather: weather) { isPresented.wrappedValue = false }
                         Button("Abbrechen") { isPresented.wrappedValue = false }
-                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
                 .transition(.opacity)
             }
         }
@@ -409,7 +409,7 @@ struct TempRange: View {
             let span = Swift.max(hi - lo, 1)
             let x0 = (min - lo) / span * g.size.width, x1 = (max - lo) / span * g.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.12))
+                Capsule().fill(.white.opacity(Style.raised))
                 Capsule()
                     .fill(LinearGradient(colors: [Self.color(min), Self.color(max)], startPoint: .leading, endPoint: .trailing))
                     .frame(width: Swift.max(x1 - x0, 4)).offset(x: x0)

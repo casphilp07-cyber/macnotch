@@ -237,7 +237,7 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 }
 
 final class NotchPanel: NSPanel {
-    static let size = CGSize(width: 760, height: 360)
+    static let size = CGSize(width: 1000, height: 360)
 
     init() {
         super.init(contentRect: CGRect(origin: .zero, size: Self.size),

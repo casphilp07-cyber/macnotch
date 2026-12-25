@@ -39,7 +39,7 @@ final class FilesModel: ObservableObject {
     @Published private(set) var folders: [RecentItem] = []
     @Published private(set) var screenshots: [Screenshot] = []
     @Published private(set) var loaded = false
-    enum Tab: String, CaseIterable { case clipboard = "Zwischenablage", screenshots = "Screenshots" }
+    enum Tab: String, CaseIterable, Identifiable { var id: String { rawValue }; case clipboard = "Zwischenablage", screenshots = "Screenshots", closed = "Geschlossen" }
     @Published var tab = Tab.clipboard { didSet { selection = [] } }
     /// ⌘-clicked files, in the order they were clicked.
     @Published var selection: [URL] = []
@@ -261,7 +261,7 @@ struct FilesPage: View {
                 .buttonStyle(PressStyle())
             }
             HStack(alignment: .top, spacing: 12) {
-                column("Dateien", model.files, empty: "Keine zuletzt benutzten Dateien")
+                column("Zuletzt benutzt", model.files, empty: "Keine zuletzt benutzten Dateien")
                 column("Ordner", model.folders, empty: "Keine zuletzt benutzten Ordner").frame(width: 230)
             }
         }
@@ -275,10 +275,10 @@ struct FilesPage: View {
 
     private func column(_ title: String, _ items: [RecentItem], empty: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(Style.dim))
             if items.isEmpty {
                 Text(model.loaded ? empty : "Wird geladen …")
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.4))
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(Style.dim))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(showsIndicators: false) {
@@ -296,10 +296,11 @@ struct FilesPage: View {
     }
 }
 
-/// Things put down for later, plus clipboard history and screenshots.
+/// Things put down for later, plus clipboard history, screenshots and closed windows.
 struct ShelfPage: View {
     @ObservedObject var model: FilesModel
     let clipboard: ClipboardModel
+    let reopen: ReopenModel
     /// A file is being dragged somewhere on the screen.
     let dragActive: Bool
     /// Called after something was opened.
@@ -312,6 +313,7 @@ struct ShelfPage: View {
             switch model.tab {
             case .clipboard: ClipboardView(model: clipboard)
             case .screenshots: ScreenshotsView(model: model, open: open)
+            case .closed: ClosedView(model: reopen, onOpen: onOpen)
             }
         }
         .animation(.snappy(duration: 0.22), value: model.pinned)
@@ -334,7 +336,7 @@ struct ShelfPage: View {
                     Label(dragActive ? "Hier ablegen" : "Dateien oder Ordner hierher ziehen",
                           systemImage: dragActive ? "plus" : "tray.and.arrow.down")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(dragActive ? 0.8 : 0.45))
+                        .foregroundStyle(.white.opacity(dragActive ? Style.strong : Style.dim))
                         .padding(.horizontal, 8)
                 }
             }
@@ -342,7 +344,7 @@ struct ShelfPage: View {
             .frame(height: 38)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(targeted ? 0.16 : 0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(.white.opacity(targeted ? Style.raised : Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusL, style: .continuous))
     }
 
     private func open(_ url: URL) {
@@ -362,14 +364,14 @@ private struct FileRow: View {
             Image(nsImage: item.icon).resizable().frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                Text(detail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                Text(detail).font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
         .padding(.leading, 6)
         .padding(.trailing, hover ? (model.canPin ? 48 : 28) : 6)
         .frame(height: 32)
-        .background(.white.opacity(hover ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(.white.opacity(hover ? Style.fill : 0), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
         .fileMouse(item, in: list, model: model, radius: 8, open: open)
         .overlay(alignment: .trailing) {
             if hover {
@@ -417,12 +419,12 @@ private struct PinChip: View {
         .padding(.leading, 8)
         .padding(.trailing, hover ? 26 : 8)
         .frame(height: 28)
-        .background(.white.opacity(hover ? 0.16 : 0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(.white.opacity(hover ? Style.raised : Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
         .fileMouse(item, in: list, model: model, radius: 8, open: open)
         .overlay(alignment: .trailing) {
             if hover {
                 Button { model.unpin(item.url) } label: {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 26)
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 26)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -490,7 +492,7 @@ struct SelectionBar: View {
         let urls = model.selection
         let pinned = urls.allSatisfy(model.isPinned)
         HStack(spacing: 4) {
-            Text("\(urls.count) ausgewählt").foregroundStyle(.white.opacity(0.6)).padding(.trailing, 4)
+            Text("\(urls.count) ausgewählt").foregroundStyle(.white.opacity(Style.dim)).padding(.trailing, 4)
             button("Öffnen") {
                 model.selection = []
                 let opened = urls.filter { NSWorkspace.shared.open($0) }
@@ -513,7 +515,7 @@ struct SelectionBar: View {
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).padding(.horizontal, 9).frame(height: 22)
-                .background(.white.opacity(0.14), in: Capsule()).foregroundStyle(.white)
+                .background(.white.opacity(Style.raised), in: Capsule()).foregroundStyle(.white)
         }
     }
 }

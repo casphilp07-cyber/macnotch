@@ -22,6 +22,8 @@ final class CalendarModel: ObservableObject {
         let allDay: Bool
         let color: Color
         var meetingURL: URL? = nil
+        /// Repeats (almost) every day; a mark in the month for it would say nothing.
+        var routine = false
     }
 
     @Published var mode: ViewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: "calMode") ?? "") ?? .month {
@@ -55,7 +57,14 @@ final class CalendarModel: ObservableObject {
               title: e.title ?? "Termin", location: e.location,
               start: e.startDate, end: e.endDate, allDay: e.isAllDay,
               color: Color(nsColor: e.calendar?.color ?? .systemBlue),
-              meetingURL: meetingURL(e))
+              meetingURL: meetingURL(e), routine: isRoutine(e))
+    }
+
+    private static func isRoutine(_ e: EKEvent) -> Bool {
+        (e.recurrenceRules ?? []).contains { r in
+            guard r.interval == 1 else { return false }
+            return r.frequency == .daily || (r.frequency == .weekly && (r.daysOfTheWeek?.count ?? 0) >= 5)
+        }
     }
 
     /// Finds a Meet/Zoom/Teams/Webex link in the event's URL, location or notes.
@@ -190,7 +199,8 @@ struct CalendarPage: View {
             Text(title).font(.system(size: 12, weight: .semibold))
                 .contentTransition(.numericText())
             Button("Heute") { withAnimation(.snappy(duration: 0.2)) { model.today() } }
-                .buttonStyle(ChipStyle(active: cal.isDateInToday(model.selected)))
+                .buttonStyle(ChipStyle())
+                .opacity(cal.isDateInToday(model.selected) ? 0.5 : 1)
             Spacer()
             HStack(spacing: 2) {
                 navButton("chevron.left") { model.step(-1) }
@@ -213,7 +223,7 @@ struct CalendarPage: View {
     private func navButton(_ s: String, _ action: @escaping () -> Void) -> some View {
         Button { withAnimation(.snappy(duration: 0.2)) { action() } } label: {
             Image(systemName: s).font(.system(size: 10, weight: .bold))
-                .frame(width: 22, height: 22).background(.white.opacity(0.08), in: Circle())
+                .frame(width: 22, height: 22).background(.white.opacity(Style.fill), in: Circle())
         }
         .buttonStyle(PressStyle())
     }
@@ -227,7 +237,7 @@ private struct MonthView: View {
             VStack(spacing: 2) {
                 HStack(spacing: 0) {
                     ForEach(weekdaySymbols, id: \.self) { s in
-                        Text(s).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+                        Text(s).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -261,15 +271,15 @@ private struct DayCell: View {
         let isSelected = cal.isDate(day, inSameDayAs: model.selected)
         let isToday = cal.isDateInToday(day)
         let inMonth = cal.isDate(day, equalTo: model.selected, toGranularity: .month)
-        let hasEvents = !model.events(on: day).isEmpty
+        let hasEvents = model.events(on: day).contains { !$0.allDay && !$0.routine }
         Button { withAnimation(.snappy(duration: 0.18)) { model.selected = cal.startOfDay(for: day) } } label: {
             VStack(spacing: 1) {
                 Text("\(cal.component(.day, from: day))")
                     .font(.system(size: 11, weight: isToday || isSelected ? .bold : .regular).monospacedDigit())
-                    .foregroundStyle(isSelected ? .black : (isToday ? .red : .white.opacity(inMonth ? 0.9 : 0.3)))
+                    .foregroundStyle(isSelected ? .black : (isToday ? .red : .white.opacity(inMonth ? 1 : Style.faint)))
                     .frame(width: 22, height: 19)
                     .background { if isSelected { Circle().fill(.white) } }
-                Circle().fill(hasEvents ? Color.white.opacity(0.5) : .clear).frame(width: 3, height: 3)
+                Circle().fill(hasEvents ? Color.white.opacity(Style.dim) : .clear).frame(width: 3, height: 3)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
@@ -289,7 +299,7 @@ private struct WeekView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
                         Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
                         Text("\(cal.component(.day, from: day))")
                             .font(.system(size: 12, weight: .bold).monospacedDigit())
                             .foregroundStyle(isToday ? .red : .white)
@@ -309,8 +319,8 @@ private struct WeekView: View {
                 }
                 .padding(5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(isSelected ? .white.opacity(0.09) : .white.opacity(0.035),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(isSelected ? .white.opacity(Style.raised) : .white.opacity(Style.fill),
+                            in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.snappy(duration: 0.18)) { model.selected = cal.startOfDay(for: day) } }
                 // Simultaneous, so the single tap above stays instant and the double tap still gets through.
@@ -324,14 +334,14 @@ private struct WeekView: View {
             Text(e.title).font(.system(size: compact ? 9 : 10, weight: .semibold)).lineLimit(compact ? 3 : 2)
             if !e.allDay {
                 Text(e.start.formatted(date: .omitted, time: .shortened))
-                    .font(.system(size: compact ? 8 : 9).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                    .font(.system(size: compact ? 8 : 9).monospacedDigit()).foregroundStyle(.white.opacity(Style.dim))
             }
         }
         .padding(.horizontal, compact ? 4 : 5).padding(.vertical, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(e.color.opacity(0.28), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .background(e.color.opacity(0.28), in: RoundedRectangle(cornerRadius: Style.radiusS, style: .continuous))
         .overlay(alignment: .leading) { Rectangle().fill(e.color).frame(width: 2) }
-        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Style.radiusS, style: .continuous))
         .help("\(e.title)\n\(e.allDay ? "ganztägig" : e.start.formatted(date: .omitted, time: .shortened) + "–" + e.end.formatted(date: .omitted, time: .shortened))")
     }
 
@@ -366,12 +376,12 @@ private struct DayList: View {
         VStack(alignment: .leading, spacing: 6) {
             if showsHeader {
                 Text(day.formatted(.dateTime.weekday(.wide).day().month()))
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
             }
             if items.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "checkmark.circle").font(.system(size: 20)).foregroundStyle(.green)
-                    Text("Keine Termine").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    Text("Keine Termine").font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -398,35 +408,36 @@ private struct EventRow: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .trailing, spacing: 1) {
                     if event.allDay {
-                        Text("ganztägig").font(.system(size: 9, weight: .semibold))
+                        Text("ganztägig").font(.system(size: 10, weight: .semibold))
                             .lineLimit(1).fixedSize()
+                            .padding(.top, 2) // same baseline as the larger title
                     } else {
                         Text(event.start.formatted(date: .omitted, time: .shortened))
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
                             .foregroundStyle(live ? .red : .white)
                         Text(event.end.formatted(date: .omitted, time: .shortened))
-                            .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.45))
+                            .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(Style.dim))
                     }
                 }
-                .frame(width: 50, alignment: .trailing)
+                .frame(width: 54, alignment: .trailing)
                 Capsule().fill(event.color).frame(width: 3)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(event.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                     if let loc = event.location, !loc.isEmpty {
                         Label(loc, systemImage: "mappin").font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                            .foregroundStyle(.white.opacity(Style.dim)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
                 if live {
-                    Text("Jetzt").font(.system(size: 9, weight: .bold))
+                    Text("Jetzt").font(.system(size: 10, weight: .bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(.red.opacity(0.3), in: Capsule())
                 }
             }
             .padding(.vertical, 5).padding(.horizontal, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(.white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -740,7 +751,7 @@ struct TasksPage: View {
                     HStack(spacing: 4) {
                         Text(f.rawValue)
                         Text("\(model.count(f))")
-                            .foregroundStyle(model.filter == f ? .black.opacity(0.5) : (f == .overdue && model.count(f) > 0 ? .red : .white.opacity(0.45)))
+                            .foregroundStyle(model.filter == f ? .white.opacity(Style.strong) : (f == .overdue && model.count(f) > 0 ? .red : .white.opacity(Style.dim)))
                             .contentTransition(.numericText())
                     }
                 }
@@ -781,16 +792,16 @@ struct TasksPage: View {
                 Image(systemName: showsOptions ? "chevron.up" : "calendar.badge.clock")
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 26, height: 20)
-                    .background(.white.opacity(0.1), in: Capsule())
+                    .background(.white.opacity(Style.raised), in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(PressStyle())
-            .foregroundStyle(.white.opacity(0.8))
+            .foregroundStyle(.white.opacity(Style.strong))
             .help(showsOptions ? "Zuklappen" : "Datum, Uhrzeit, Wiederholung, Liste, Notiz")
         }
         .animation(.easeOut(duration: 0.15), value: task.due)
         .padding(.leading, 9).padding(.trailing, 5).frame(height: 30)
-        .background(.white.opacity(focused ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(.white.opacity(focused ? Style.raised : Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
     }
 
     @ViewBuilder
@@ -799,7 +810,7 @@ struct TasksPage: View {
             VStack(spacing: 6) {
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 20)).foregroundStyle(.green)
                 Text(model.filter == .all ? "Alles erledigt" : "Nichts in „\(model.filter.rawValue)“")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .transition(.opacity)
@@ -810,7 +821,7 @@ struct TasksPage: View {
                         if !section.0.isEmpty {
                             Text(section.0)
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(section.0 == "Überfällig" ? .red.opacity(0.8) : .white.opacity(0.4))
+                                .foregroundStyle(section.0 == "Überfällig" ? .red.opacity(0.8) : .white.opacity(Style.dim))
                                 .padding(.leading, 8).padding(.top, 4)
                         }
                         ForEach(section.1) { item in
@@ -850,7 +861,7 @@ private struct TaskOptions: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(model.draft.timeInvalid ? .red : .white)
                         .frame(width: 48, height: 22)
-                        .background(.white.opacity(0.1), in: Capsule())
+                        .background(.white.opacity(Style.raised), in: Capsule())
                         .onSubmit(onAdd)
                     ForEach(["9:00", "12:00", "15:00", "18:00"], id: \.self) { t in
                         Button(t) { model.draft.time = model.draft.time == t ? "" : t }
@@ -881,7 +892,7 @@ private struct TaskOptions: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))
                         .padding(.horizontal, 9).frame(height: 22)
-                        .background(.white.opacity(0.1), in: Capsule())
+                        .background(.white.opacity(Style.raised), in: Capsule())
                         .onSubmit(onAdd)
                 }
                 Spacer(minLength: 0)
@@ -892,7 +903,7 @@ private struct TaskOptions: View {
                     }
                     .buttonStyle(ChipStyle())
                     Button("Hinzufügen", action: onAdd)
-                        .buttonStyle(ChipStyle(active: true))
+                        .buttonStyle(ChipStyle(primary: true))
                         .disabled(!model.draft.canAdd)
                         .opacity(model.draft.canAdd ? 1 : 0.4)
                 }
@@ -903,7 +914,7 @@ private struct TaskOptions: View {
 
     private func row<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 5) {
-            Text(title).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
+            Text(title).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
                 .frame(width: 68, alignment: .leading)
             content()
         }
@@ -938,7 +949,7 @@ private struct MiniMonth: View {
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
                     Text(cal.veryShortStandaloneWeekdaySymbols[(cal.firstWeekday - 1 + i) % 7])
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(Style.dim))
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -960,8 +971,8 @@ private struct MiniMonth: View {
         let inMonth = cal.isDate(day, equalTo: month, toGranularity: .month)
         return Button { onPick(day) } label: {
             Text("\(cal.component(.day, from: day))")
-                .font(.system(size: 10.5, weight: isToday || isSelected ? .bold : .regular).monospacedDigit())
-                .foregroundStyle(isSelected ? .black : (isToday ? .orange : .white.opacity(!enabled ? 0.2 : inMonth ? 0.9 : 0.4)))
+                .font(.system(size: 11, weight: isToday || isSelected ? .bold : .regular).monospacedDigit())
+                .foregroundStyle(isSelected ? .black : (isToday ? .orange : .white.opacity(!enabled ? Style.selected : inMonth ? 1 : Style.dim)))
                 .frame(width: 20, height: 20)
                 .background { if isSelected { Circle().fill(.white) } }
                 .frame(maxWidth: .infinity)
@@ -973,8 +984,8 @@ private struct MiniMonth: View {
 
     private func step(_ symbol: String, _ months: Int) -> some View {
         Button { month = cal.date(byAdding: .month, value: months, to: month) ?? month } label: {
-            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
-                .frame(width: 20, height: 20).background(.white.opacity(0.08), in: Circle())
+            Image(systemName: symbol).font(.system(size: 10, weight: .bold))
+                .frame(width: 20, height: 20).background(.white.opacity(Style.fill), in: Circle())
         }
         .buttonStyle(PressStyle())
     }
@@ -1008,21 +1019,21 @@ private struct TaskRow: View {
                 Text(item.title).font(.system(size: 12, weight: .medium))
                     .lineLimit(open ? nil : 1)
                     .fixedSize(horizontal: false, vertical: open)
-                    .strikethrough(item.done, color: .white.opacity(0.4))
-                    .foregroundStyle(item.done ? .white.opacity(0.4) : .white)
+                    .strikethrough(item.done, color: .white.opacity(Style.dim))
+                    .foregroundStyle(item.done ? .white.opacity(Style.dim) : .white)
                 HStack(spacing: 5) {
                     if let due = item.due {
                         Label(TasksModel.relative(due, hasTime: item.hasTime), systemImage: item.hasTime ? "clock" : "calendar")
                             .labelStyle(TightLabel())
-                            .foregroundStyle(model.isOverdue(item) ? .red : .white.opacity(0.5))
+                            .foregroundStyle(model.isOverdue(item) ? .red : .white.opacity(Style.dim))
                     }
                     Circle().fill(item.color).frame(width: 5, height: 5)
-                    Text(item.list).foregroundStyle(.white.opacity(0.35))
+                    Text(item.list).foregroundStyle(.white.opacity(Style.dim))
                     if item.repeats != nil && !open {
-                        Image(systemName: "repeat").font(.system(size: 8.5)).foregroundStyle(.white.opacity(0.35))
+                        Image(systemName: "repeat").font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
                     }
                     if item.notes != nil && !open {
-                        Image(systemName: "note.text").font(.system(size: 8.5)).foregroundStyle(.white.opacity(0.35))
+                        Image(systemName: "note.text").font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
                     }
                 }
                 .font(.system(size: 10))
@@ -1042,7 +1053,7 @@ private struct TaskRow: View {
             .allowsHitTesting(hover)
         }
         .padding(.horizontal, 6).padding(.vertical, 4)
-        .background(hover ? .white.opacity(0.07) : .white.opacity(0.03), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(hover ? .white.opacity(Style.raised) : .white.opacity(Style.fill), in: RoundedRectangle(cornerRadius: Style.radiusM, style: .continuous))
         .contentShape(Rectangle())
         .onHover { h in withAnimation(.easeOut(duration: 0.1)) { hover = h } }
     }
@@ -1057,13 +1068,13 @@ private struct TaskRow: View {
             }
             if let rep = item.repeats { detail("repeat", rep) }
             if let notes = item.notes {
-                Text(notes).font(.system(size: 11)).foregroundStyle(.white.opacity(0.75))
+                Text(notes).font(.system(size: 11)).foregroundStyle(.white.opacity(Style.strong))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .padding(.top, 2)
             }
             if item.due == nil && item.repeats == nil && item.notes == nil {
-                Text("Keine Notizen").font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
+                Text("Keine Notizen").font(.system(size: 10)).foregroundStyle(.white.opacity(Style.dim))
             }
         }
         .padding(.top, 5)
@@ -1071,27 +1082,27 @@ private struct TaskRow: View {
 
     private func detail(_ symbol: String, _ text: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 9)).frame(width: 12)
+            Image(systemName: symbol).font(.system(size: 10)).frame(width: 12)
             Text(text)
         }
-        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6))
+        .font(.system(size: 11)).foregroundStyle(.white.opacity(Style.dim))
     }
 
     private func action(_ symbol: String, _ help: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
                 .frame(width: 24, height: 24)
-                .background(.white.opacity(0.08), in: Circle())
+                .background(.white.opacity(Style.fill), in: Circle())
         }
         .buttonStyle(PressStyle())
-        .foregroundStyle(.white.opacity(0.75))
+        .foregroundStyle(.white.opacity(Style.strong))
         .help(help)
     }
 }
 
 private struct TightLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) { configuration.icon.font(.system(size: 8.5)); configuration.title }
+        HStack(spacing: 3) { configuration.icon.font(.system(size: 10)); configuration.title }
     }
 }
 
@@ -1104,22 +1115,25 @@ struct PermissionPrompt: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(.white.opacity(0.5))
-            Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
-            Button("Zugriff erlauben", action: action).buttonStyle(ChipStyle(active: true))
+            Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(.white.opacity(Style.dim))
+            Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(Style.strong))
+            Button("Zugriff erlauben", action: action).buttonStyle(ChipStyle(primary: true))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 struct ChipStyle: ButtonStyle {
+    /// The chosen one of several.
     var active = false
+    /// The main action of a page.
+    var primary = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 10, weight: .semibold))
             .padding(.horizontal, 9).frame(height: 22)
-            .foregroundStyle(active ? .black : .white.opacity(0.8))
-            .background(active ? Color.white : .white.opacity(0.1), in: Capsule())
+            .foregroundStyle(primary ? .black : .white.opacity(active ? 1 : Style.strong))
+            .background(primary ? Color.white : .white.opacity(active ? Style.selected : Style.fill), in: Capsule())
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -1142,10 +1156,10 @@ struct SegmentedPicker<T: Hashable & Identifiable>: View {
                 Button { withAnimation(.snappy(duration: 0.22)) { selection = o } } label: {
                     Text(label(o))
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(active ? .black : .white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(active ? 1 : Style.dim))
                         .padding(.horizontal, 9).frame(height: 20)
                         .background {
-                            if active { Capsule().fill(.white).matchedGeometryEffect(id: "seg", in: ns) }
+                            if active { Capsule().fill(.white.opacity(Style.selected)).matchedGeometryEffect(id: "seg", in: ns) }
                         }
                         .contentShape(Capsule())
                 }
@@ -1153,7 +1167,7 @@ struct SegmentedPicker<T: Hashable & Identifiable>: View {
             }
         }
         .padding(2)
-        .background(.white.opacity(0.1), in: Capsule())
+        .background(.white.opacity(Style.fill), in: Capsule())
     }
 }
 
