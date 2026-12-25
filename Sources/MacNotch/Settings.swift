@@ -177,6 +177,13 @@ private struct GeneralSettings: View {
 private struct NotchSettings: View {
     @ObservedObject var state: AppState
     @State private var trusted = AccessibilityAccess.everywhere
+    @State private var apps = runningApps()
+
+    private static func runningApps() -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+            .sorted { ($0.localizedName ?? "").localizedCaseInsensitiveCompare($1.localizedName ?? "") == .orderedAscending }
+    }
 
     var body: some View {
         Section {
@@ -188,16 +195,35 @@ private struct NotchSettings: View {
                      ? "Links und rechts der Notch ist je ein Platz."
                      : "Alles, was gerade läuft, steht nebeneinander.")
             }
-            LabeledContent {
-                if trusted { Label("Überall", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                else { Button("Bedienungshilfen …") { NSWorkspace.shared.open(ReopenModel.settingsURL) } }
-            } label: {
-                Text("Menüs ausweichen")
-                Text(trusted ? "Die Notch macht Platz, wenn sie Menüs verdecken würde."
-                     : "Die Notch macht Platz, sobald du mit der Maus in die Menüleiste fährst. In Apps, die du für MacNotch unter „Bedienungshilfen“ erlaubst, schon vorher.")
+        }
+        Section {
+            if trusted {
+                LabeledContent("Alle Apps") { Label("Erlaubt", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+            } else {
+                ForEach(apps, id: \.self) { app in
+                    LabeledContent {
+                        if AccessibilityAccess.allowed(for: app.bundleIdentifier) {
+                            Label("Erlaubt", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Button("Erlauben …") { AccessibilityAccess.request(app.bundleIdentifier ?? "") }
+                        }
+                    } label: {
+                        Label {
+                            Text(app.localizedName ?? "")
+                        } icon: {
+                            if let icon = app.icon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                        }
+                    }
+                }
+                Button("Systemeinstellungen …") { NSWorkspace.shared.open(ReopenModel.settingsURL) }
             }
+        } header: {
+            Text("Menüs ausweichen")
+        } footer: {
+            Text("In erlaubten Apps misst MacNotch, wo die Menüs enden, und merkt sich das auch für später. In allen anderen zieht sich die Notch zurück, sobald du mit der Maus in die Menüleiste fährst.")
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            apps = Self.runningApps()
             trusted = AccessibilityAccess.everywhere
         }
         Section("Kurz einblenden") {

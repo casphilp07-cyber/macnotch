@@ -8,10 +8,13 @@ struct MenuBarRoom: Equatable {
     var start: CGFloat
     /// Where the status icons begin (or menus that macOS moved to the right of the notch).
     var end: CGFloat
+    /// Remembered or built in instead of measured just now.
+    var assumed = false
 }
 
-/// Measures the menu bar, so the closed notch can keep clear of menus. Needs the Accessibility permission;
-/// without it `room` stays nil and nothing moves.
+/// Measures the menu bar, so the closed notch can keep clear of menus. Reading an app's menus needs the
+/// Accessibility permission. Without it, the last measurement of that app counts, then the built-in list.
+/// For any other app `room` is nil: the notch stays as it is and draws back when the pointer comes near the menus.
 @MainActor
 final class MenuBarModel {
     private static let log = Logger(subsystem: "MacNotch", category: "menubar")
@@ -27,6 +30,7 @@ final class MenuBarModel {
     private var busy = false
     private var again = false
     private var lastReason = ""
+    private var lastOwn: [CGRect]?
     /// Asking every app for its status icons is slow, so that happens rarely.
     private var icons: [CGRect] = []
     private var iconsRead = Date.distantPast
@@ -56,7 +60,6 @@ final class MenuBarModel {
         guard let app = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, app != me else { return }
         // Only ask apps we may read: with "ask first", every try would bring up a system dialog.
         let id = NSRunningApplication(processIdentifier: app)?.bundleIdentifier
-        guard AccessibilityAccess.allowed(for: id) else { publish(nil, "not allowed for \(id ?? "?")"); return }
         let everywhere = AccessibilityAccess.everywhere
         var others: [pid_t]?
         if everywhere, Date().timeIntervalSince(iconsRead) > 20 {
@@ -66,15 +69,34 @@ final class MenuBarModel {
         // Our own icon: asked directly, not through Accessibility.
         let own = NSApp.windows.filter { $0.className.contains("StatusBarWindow") }.map { flip($0.frame) }
         // Other apps' icons are unknown without full access: leave room for a few next to ours.
-        let guess = everywhere ? [] : own.map { CGRect(x: $0.minX - 110, y: $0.minY, width: 110, height: $0.height) }
+        // Newer systems don't tell where ours is either; then the right quarter counts as taken.
+        let ownStart = own.filter { target.contains(CGPoint(x: $0.midX, y: $0.midY)) && $0.minX > target.midX }.map(\.minX).min()
+        let iconStart = min(ownStart.map { $0 - 110 } ?? .infinity, target.minX + target.width * 0.72)
+        let guess = everywhere ? [] : [CGRect(x: iconStart, y: target.minY, width: 20, height: 20)]
         let known = icons, notchMid = notchMid
+        let key = "\(id ?? "?")|\(Int(target.width))|\(Int(notchMid ?? 0))"
+        guard AccessibilityAccess.allowed(for: id) else {
+            guard let ends = Self.saved[key] ?? Self.known[key], let start = ends.first, let end = ends.last else {
+                publish(nil, "unknown app \(id ?? "?")")
+                return
+            }
+            var menus = [CGRect(x: target.minX + start - 1, y: target.minY, width: 1, height: 20)]
+            if end < target.width { menus.append(CGRect(x: target.minX + end, y: target.minY, width: 1, height: 20)) }
+            var room = Self.room(menus: menus, icons: own + guess, displays: displays, target: target, notchMid: notchMid)
+            room?.assumed = true
+            if own != lastOwn { lastOwn = own; Self.log.notice("Own icon: \(own.map { "\($0)" }.joined(separator: " "), privacy: .public)") }
+            publish(room, "known for \(id ?? "?")")
+            return
+        }
         busy = true
         queue.async { [weak self] in
             let menus = Self.frames(app, kAXMenuBarAttribute)
             let icons = others.map { $0.flatMap { Self.frames($0, "AXExtrasMenuBar") ?? [] } } ?? known
             let room = menus.flatMap { Self.room(menus: $0, icons: icons + own + guess, displays: displays, target: target, notchMid: notchMid) }
+            let ends = menus.flatMap { Self.room(menus: $0, icons: [], displays: displays, target: target, notchMid: notchMid) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    if let ends, Self.saved[key] != [ends.start, ends.end] { Self.saved[key] = [ends.start, ends.end] }
                     guard let self else { return }
                     self.icons = icons
                     self.busy = false
@@ -86,12 +108,24 @@ final class MenuBarModel {
         }
     }
 
+    /// Read off screenshots (German menus, 1470 points wide): end of the menus, start of those right of the notch.
+    private static let known: [String: [CGFloat]] = [
+        "com.apple.Terminal|1470|735": [456, 1470],
+        "com.apple.Preview|1470|735": [632, 1470],
+        "com.apple.Safari|1470|735": [627, 834],
+    ]
+    /// Where the menus of each app ended, by app and display: they hardly ever change.
+    private static var saved = UserDefaults.standard.dictionary(forKey: "menuEnds") as? [String: [CGFloat]] ?? [:] {
+        didSet { UserDefaults.standard.set(saved, forKey: "menuEnds") }
+    }
+
     private func publish(_ new: MenuBarRoom?, _ reason: String) {
-        if new == nil, reason != lastReason { Self.log.notice("Nothing measured: \(reason, privacy: .public)") }
+        if reason != lastReason {
+            Self.log.notice("Menu bar \(new.map { "\($0.start) – \($0.end)" } ?? "unknown", privacy: .public) (\(reason, privacy: .public))")
+        }
         lastReason = reason
         guard new != room else { return }
         room = new
-        Self.log.notice("Menu bar room: \(new.map { "\($0.start) – \($0.end)" } ?? "unknown", privacy: .public)")
         onChange(new)
     }
 
@@ -166,6 +200,12 @@ enum AccessibilityAccess {
         return everywhere || (bundleID.map { check($0 as CFString) } ?? false)
     }
     static var isPerApp: Bool { targetKey != nil && allTargets != nil }
+    /// Brings up the system's question for this one app.
+    static func request(_ bundleID: String) {
+        var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        if let targetKey { options[targetKey as String] = bundleID }
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
 }
 
 /// Where the parts of the closed notch go.

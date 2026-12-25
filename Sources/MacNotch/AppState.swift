@@ -318,7 +318,10 @@ final class AppState: ObservableObject {
 
     /// Stretch of the menu bar the island may use, from the screen's left edge.
     private var islandSpan: (start: CGFloat, end: CGFloat) {
-        guard let room = menuRoom else { return (0, screenFrame.width) }
+        guard let room = menuRoom else {
+            // Menus wanted, but nobody knows where they end: step aside to where they rarely reach.
+            return menusWanted ? (screenFrame.width * 0.56, screenFrame.width * 0.72) : (0, screenFrame.width)
+        }
         return (room.start + 14, max(room.start + 14, room.end - 14))
     }
     /// How far an island of this width has to move away from the middle.
@@ -996,7 +999,7 @@ final class AppState: ObservableObject {
         let inMenuBar = p.y > screenFrame.maxY - notchSize.height && p.y <= screenFrame.maxY + 1
             && p.x >= screenFrame.minX && p.x <= screenFrame.maxX
         // Coming straight up onto the notch means the notch; from the side, the menus. Stays until the pointer leaves.
-        let wanted = menuRoom == nil && inMenuBar && (menusWanted || !inside)
+        let wanted = menuRoom?.assumed != false && inMenuBar && (menusWanted || !inside)
         if wanted != menusWanted { withAnimation(.notchShift) { menusWanted = wanted } }
         panel.ignoresMouseEvents = !inside
         checkAlertDeadline(hovered: inside)
